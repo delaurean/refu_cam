@@ -1,0 +1,75 @@
+// Tipos compartidos entre servidor y navegador.
+
+export type FilterId = "sol" | "invertir" | "cine" | "natural";
+export type RatioId = "orig" | "4:3" | "16:9" | "1:1";
+export type Status = "visible" | "hidden";
+export type PlayerMode = "single" | "mosaic" | "fall";
+export type LogoPos = "br" | "bl" | "tr" | "tl" | "bc";
+
+export const FILTERS: { id: FilterId; label: string }[] = [
+  { id: "sol", label: "Amarillo" },
+  { id: "invertir", label: "Invertir" },
+  { id: "cine", label: "Cine" },
+  { id: "natural", label: "Natural" },
+];
+
+export const RATIOS: { id: RatioId; label: string }[] = [
+  { id: "orig", label: "Cámara" },
+  { id: "4:3", label: "4:3" },
+  { id: "16:9", label: "16:9" },
+  { id: "1:1", label: "1:1" },
+];
+
+export type PlayerSettings = {
+  mode: PlayerMode;
+  /** segundos que se ve cada foto (o cada cambio en mosaico / cada foto que cae) */
+  seconds: number;
+  /** mostrar el nombre de quien hizo la foto */
+  names: boolean;
+  /** las fotos nuevas pasan delante del repaso */
+  newFirst: boolean;
+};
+
+export type LogoSettings = {
+  url: string | null;
+  pos: LogoPos;
+  /** ancho del logo en % del lado corto de la foto */
+  size: number;
+  /** quemar el logo dentro de la foto */
+  inPhoto: boolean;
+};
+
+export type EventConfig = {
+  id: string;
+  name: string;
+  createdAt: number;
+  /** se pueden enviar fotos */
+  open: boolean;
+  filters: FilterId[];
+  logo: LogoSettings;
+  player: PlayerSettings;
+  /** llave del enlace del álbum para el cliente */
+  albumKey: string;
+};
+
+/** Lo que ve cualquiera que tenga el enlace del evento (sin la llave del álbum). */
+export type PublicEvent = Omit<EventConfig, "albumKey">;
+
+export type Photo = {
+  id: string;
+  event: string;
+  name: string;
+  createdAt: number;
+  status: Status;
+  filter: FilterId;
+  w: number;
+  h: number;
+  url: string;
+  thumbUrl: string;
+};
+
+export const DEFAULT_PLAYER: PlayerSettings = { mode: "single", seconds: 6, names: true, newFirst: true };
+export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
+export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine"];
+
+export const EVENT_RE = /^[a-z0-9-]{1,48}$/;

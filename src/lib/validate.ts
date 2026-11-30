@@ -1,0 +1,111 @@
+import {
+  DEFAULT_FILTERS,
+  DEFAULT_LOGO,
+  DEFAULT_PLAYER,
+  EVENT_RE,
+  FILTERS,
+  type EventConfig,
+  type FilterId,
+  type LogoPos,
+  type LogoSettings,
+  type PlayerMode,
+  type PlayerSettings,
+} from "./types";
+
+const clamp = (v: unknown, min: number, max: number, d: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
+};
+
+export function parseEvent(v: unknown): string | null {
+  return typeof v === "string" && EVENT_RE.test(v) ? v : null;
+}
+
+export function cleanName(v: unknown, max = 40): string {
+  if (typeof v !== "string") return "";
+  return v.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+export function cleanFilter(v: unknown): FilterId | null {
+  return FILTERS.some((f) => f.id === v) ? (v as FilterId) : null;
+}
+
+export function cleanFilters(v: unknown): FilterId[] {
+  if (!Array.isArray(v)) return [...DEFAULT_FILTERS];
+  const list = FILTERS.map((f) => f.id).filter((id) => v.includes(id));
+  return list.length ? list : [...DEFAULT_FILTERS];
+}
+
+const MODES: PlayerMode[] = ["single", "mosaic", "fall"];
+const POSITIONS: LogoPos[] = ["br", "bl", "tr", "tl", "bc"];
+
+export function cleanPlayer(v: unknown, base: PlayerSettings = DEFAULT_PLAYER): PlayerSettings {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return {
+    mode: MODES.includes(o.mode as PlayerMode) ? (o.mode as PlayerMode) : base.mode,
+    seconds: Math.round(clamp(o.seconds, 1, 60, base.seconds) * 10) / 10,
+    names: typeof o.names === "boolean" ? o.names : base.names,
+    newFirst: typeof o.newFirst === "boolean" ? o.newFirst : base.newFirst,
+  };
+}
+
+export function cleanLogo(v: unknown, base: LogoSettings = DEFAULT_LOGO): LogoSettings {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return {
+    url: base.url, // la URL solo cambia al subir o quitar el logo
+    pos: POSITIONS.includes(o.pos as LogoPos) ? (o.pos as LogoPos) : base.pos,
+    size: Math.round(clamp(o.size, 5, 60, base.size)),
+    inPhoto: typeof o.inPhoto === "boolean" ? o.inPhoto : base.inPhoto,
+  };
+}
+
+/** Aplica un cambio parcial del admin sobre la configuración actual del evento. */
+export function patchEvent(cur: EventConfig, body: Record<string, unknown>): EventConfig {
+  const name = cleanName(body.name, 60);
+  return {
+    ...cur,
+    name: name || cur.name,
+    open: typeof body.open === "boolean" ? body.open : cur.open,
+    filters: body.filters !== undefined ? cleanFilters(body.filters) : cur.filters,
+    logo: body.logo !== undefined ? cleanLogo(body.logo, cur.logo) : cur.logo,
+    player: body.player !== undefined ? cleanPlayer(body.player, cur.player) : cur.player,
+  };
+}
+
+/** Rellena campos que falten (eventos guardados con una versión anterior). */
+export function normalizeEvent(e: EventConfig): EventConfig {
+  return {
+    ...e,
+    open: e.open ?? true,
+    filters: cleanFilters(e.filters),
+    logo: { ...DEFAULT_LOGO, ...e.logo },
+    player: cleanPlayer(e.player),
+  };
+}
+
+export function slugify(name: string): string {
+  return (
+    name
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 36) || "evento"
+  );
+}
+
+export const randomKey = (len = 10) => {
+  const abc = "abcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(len));
+  return Array.from(bytes, (b) => abc[b % abc.length]).join("");
+};
+
+/** ¿Los bytes empiezan como un JPEG / PNG / WebP? */
+export function sniffImage(buf: Uint8Array): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf[8] === 0x57 && buf[9] === 0x45)
+    return "image/webp";
+  return null;
+}

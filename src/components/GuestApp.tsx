@@ -1,0 +1,423 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fetchEvent, loadImage, logoSrc, read, readEvent, write } from "@/lib/client";
+import { centerCrop, DEFAULT_LEVELS, FilterRenderer, measureLevels, type Levels } from "@/lib/filters";
+import { FILTERS, RATIOS, type FilterId, type PublicEvent, type RatioId } from "@/lib/types";
+import { exportPhoto, uploadPhoto } from "@/lib/photo";
+import s from "./GuestApp.module.css";
+
+type Stage = "loading" | "error" | "consent" | "camera" | "review" | "sending" | "done";
+
+const MAX_SIDE = 2048; // lado largo de la foto final
+
+/** Proporción ancho/alto según la opción elegida y la orientación de la cámara. */
+function ratioValue(id: RatioId, vw: number, vh: number): number {
+  const portrait = vh > vw;
+  if (id === "orig") return vw / vh;
+  if (id === "1:1") return 1;
+  const r = id === "4:3" ? 4 / 3 : 16 / 9;
+  return portrait ? 1 / r : r;
+}
+
+function cameraErrorMessage(e: unknown): string {
+  const name = e instanceof DOMException ? e.name : "";
+  if (!window.isSecureContext) return "La cámara solo funciona en una página segura (https).";
+  if (name === "NotAllowedError" || name === "SecurityError")
+    return "No tenemos permiso para usar la cámara. Actívalo en los ajustes del navegador para esta web y vuelve a intentarlo.";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No encontramos ninguna cámara en este dispositivo.";
+  if (name === "NotReadableError") return "La cámara está ocupada por otra app. Ciérrala y vuelve a intentarlo.";
+  return "No se pudo abrir la cámara.";
+}
+
+export default function GuestApp() {
+  const [eventId] = useState(readEvent);
+  const [ev, setEv] = useState<PublicEvent | null>(null);
+  const [stage, setStage] = useState<Stage>("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [camError, setCamError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<FilterId>("sol");
+  const [ratio, setRatio] = useState<RatioId>("orig");
+  const [facing, setFacing] = useState<"user" | "environment">("user");
+  const [canFlip, setCanFlip] = useState(false);
+  const [timer, setTimer] = useState(() => !window.matchMedia("(pointer: coarse)").matches);
+  const [count, setCount] = useState(0);
+  const [flash, setFlash] = useState(false);
+  const [name, setName] = useState(() => read("rc:name", ""));
+  const [result, setResult] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<FilterRenderer | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const mirrorRef = useRef(true);
+  const stillRef = useRef<HTMLCanvasElement | null>(null);
+  const stillLevels = useRef<Levels>(DEFAULT_LEVELS);
+  const logoImg = useRef<HTMLImageElement | null>(null);
+  const [view, setView] = useState({ w: 0, h: 0 }); // tamaño disponible para la vista previa
+  const [videoSize, setVideoSize] = useState({ w: 0, h: 0 });
+  const [stillAspect, setStillAspect] = useState(1);
+
+  // ---------- Evento ----------
+  useEffect(() => {
+    if (!eventId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- estado inicial según la URL
+      setError("Abre el enlace o escanea el QR de tu evento para hacerte una foto.");
+      setStage("error");
+      return;
+    }
+    fetchEvent(eventId)
+      .then((e) => {
+        setEv(e);
+        setFilter(e.filters[0]);
+        if (!e.open) {
+          setError("Este evento ya no acepta fotos. ¡Gracias por participar!");
+          setStage("error");
+          return;
+        }
+        const src = logoSrc(e.id, e.logo);
+        if (src) {
+          setLogoUrl(src);
+          loadImage(src)
+            .then((img) => (logoImg.current = img))
+            .catch(() => {});
+        }
+        setStage(read(`rc:consent:${e.id}`, false) ? "camera" : "consent");
+      })
+      .catch((err) => {
+        setError(err?.status === 404 ? "Este evento no existe. Revisa el enlace o el QR." : "No se pudo cargar el evento. Revisa la conexión y recarga.");
+        setStage("error");
+      });
+  }, [eventId]);
+
+  // ---------- Cámara ----------
+  const stopStream = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  };
+
+  const startStream = useCallback(async () => {
+    stopStream();
+    setCamError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1920 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      const settings = stream.getVideoTracks()[0]?.getSettings() ?? {};
+      mirrorRef.current = settings.facingMode !== "environment";
+      const v = videoRef.current!;
+      v.srcObject = stream;
+      await v.play().catch(() => {});
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      setCanFlip(devices.filter((d) => d.kind === "videoinput").length > 1);
+    } catch (e) {
+      setCamError(cameraErrorMessage(e));
+    }
+  }, [facing]);
+
+  const needCamera = stage === "camera" || stage === "review";
+  useEffect(() => {
+    if (!needCamera) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- abrir la cámara es un efecto externo
+    startStream();
+  }, [needCamera, startStream]);
+
+  useEffect(() => () => stopStream(), []);
+  useEffect(() => {
+    if (stage === "done") stopStream();
+  }, [stage]);
+
+  // tamaño disponible para la vista previa
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      setView({ w: r.width, h: r.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [stage]);
+
+  const getRenderer = () => {
+    const cv = canvasRef.current;
+    if (!cv) return null;
+    // el canvas se vuelve a crear al volver a la cámara: el renderer tiene que ir con él
+    if (rendererRef.current?.canvas !== cv) {
+      rendererRef.current?.dispose();
+      rendererRef.current = new FilterRenderer(cv);
+    }
+    return rendererRef.current;
+  };
+  useEffect(
+    () => () => {
+      rendererRef.current?.dispose();
+    },
+    [],
+  );
+
+  // proporción actual (de la foto congelada en la revisión)
+  const aspect =
+    stage === "review" || stage === "sending"
+      ? stillAspect
+      : videoSize.w
+        ? ratioValue(ratio, videoSize.w, videoSize.h)
+        : 3 / 4;
+  const fit = view.w && view.h ? (view.w / view.h > aspect ? { w: view.h * aspect, h: view.h } : { w: view.w, h: view.w / aspect }) : null;
+
+  const fitW = fit?.w ?? 0;
+  const fitH = fit?.h ?? 0;
+  const pixelSize = useCallback(() => {
+    if (!fitW || !fitH) return { w: 2, h: 2 };
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const k = Math.min(dpr, 1280 / Math.max(fitW, fitH));
+    return { w: Math.max(2, Math.round(fitW * k)), h: Math.max(2, Math.round(fitH * k)) };
+  }, [fitW, fitH]);
+
+  // vista previa en directo
+  useEffect(() => {
+    if (stage !== "camera") return;
+    let raf = 0;
+    let levels = DEFAULT_LEVELS;
+    let lastMeasure = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      const v = videoRef.current;
+      const r = getRenderer();
+      if (!v || !r || v.readyState < 2 || !v.videoWidth) return;
+      if (v.videoWidth !== videoSize.w || v.videoHeight !== videoSize.h) setVideoSize({ w: v.videoWidth, h: v.videoHeight });
+      const crop = centerCrop(v.videoWidth, v.videoHeight, ratioValue(ratio, v.videoWidth, v.videoHeight));
+      if (t - lastMeasure > 400) {
+        levels = measureLevels(v, v.videoWidth, v.videoHeight, crop);
+        lastMeasure = t;
+      }
+      const px = pixelSize();
+      r.setSource(v);
+      r.render({ filter, width: px.w, height: px.h, crop, mirror: mirrorRef.current, seed: Math.random(), levels });
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [stage, filter, ratio, pixelSize, videoSize]);
+
+  // revisión: la foto congelada con el filtro elegido
+  useEffect(() => {
+    if (stage !== "review" || !stillRef.current) return;
+    const r = getRenderer();
+    if (!r) return;
+    const px = pixelSize();
+    r.setSource(stillRef.current);
+    r.render({ filter, width: px.w, height: px.h, seed: 0.37, levels: stillLevels.current });
+  }, [stage, filter, pixelSize]);
+
+  // ---------- Disparo ----------
+  const capture = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return;
+    const vw = v.videoWidth;
+    const vh = v.videoHeight;
+    const crop = centerCrop(vw, vh, ratioValue(ratio, vw, vh));
+    const sw = crop.w * vw;
+    const sh = crop.h * vh;
+    const k = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(sw * k);
+    cv.height = Math.round(sh * k);
+    const ctx = cv.getContext("2d")!;
+    // la foto se guarda tal como se ve en la pantalla (en espejo con la cámara frontal)
+    if (mirrorRef.current) {
+      ctx.translate(cv.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(v, crop.x * vw, crop.y * vh, sw, sh, 0, 0, cv.width, cv.height);
+    stillRef.current = cv;
+    setStillAspect(cv.width / cv.height);
+    stillLevels.current = measureLevels(cv, cv.width, cv.height, { x: 0, y: 0, w: 1, h: 1 });
+    setFlash(true);
+    setTimeout(() => setFlash(false), 280);
+    setStage("review");
+  };
+
+  const shoot = () => {
+    if (count > 0) return;
+    if (!timer) return capture();
+    let n = 3;
+    setCount(n);
+    const id = setInterval(() => {
+      n--;
+      if (n <= 0) {
+        clearInterval(id);
+        setCount(0);
+        capture();
+      } else setCount(n);
+    }, 1000);
+  };
+
+  const send = async () => {
+    const st = stillRef.current;
+    if (!st || !ev) return;
+    setStage("sending");
+    setError(null);
+    try {
+      const out = await exportPhoto(st, filter, stillLevels.current, ev.logo, logoImg.current);
+      await uploadPhoto(ev.id, name.trim(), filter, out);
+      write("rc:name", name.trim());
+      setResult((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return URL.createObjectURL(out.photo);
+      });
+      setStage("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo enviar la foto");
+      setStage("review");
+    }
+  };
+
+  const accept = () => {
+    if (ev) write(`rc:consent:${ev.id}`, true);
+    setStage("camera");
+  };
+
+  // ---------- Pantallas ----------
+  const header = (
+    <header className={s.header}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {logoUrl ? <img className={s.logo} src={logoUrl} alt={ev?.name ?? ""} /> : <span className={s.brand}>{ev?.name ?? "refu_cam"}</span>}
+    </header>
+  );
+
+  if (stage === "loading") return <main className={s.center}><p className={s.muted}>Cargando…</p></main>;
+
+  if (stage === "error")
+    return (
+      <main className={s.center}>
+        {header}
+        <p className={s.message}>{error}</p>
+      </main>
+    );
+
+  if (stage === "consent")
+    return (
+      <main className={s.center}>
+        {header}
+        <div className={s.card}>
+          <h1>{ev?.name}</h1>
+          <p>Hazte una foto, elige un filtro y saldrá en la pantalla del evento.</p>
+          <p className={s.small}>
+            Al continuar aceptas que tu foto se muestre en la pantalla del evento y se entregue a los organizadores en el
+            álbum de recuerdo. Si quieres que la retiren, pídeselo a la organización.
+          </p>
+          <button className="primary" onClick={accept}>
+            Acepto · abrir la cámara
+          </button>
+        </div>
+      </main>
+    );
+
+  if (stage === "done")
+    return (
+      <main className={s.center}>
+        {header}
+        <div className={s.card}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {result && <img className={s.result} src={result} alt="Tu foto" />}
+          <h1>¡Foto enviada!</h1>
+          <p>Aparecerá en la pantalla en unos segundos.</p>
+          <button className="primary" onClick={() => setStage("camera")}>
+            Hacer otra
+          </button>
+        </div>
+      </main>
+    );
+
+  const reviewing = stage === "review" || stage === "sending";
+  return (
+    <main className={s.app}>
+      {header}
+      <div className={s.stage} ref={boxRef}>
+        <video ref={videoRef} className={s.video} playsInline muted />
+        <canvas
+          ref={canvasRef}
+          className={s.preview}
+          style={fit ? { width: fit.w, height: fit.h } : { visibility: "hidden" }}
+        />
+        {camError && (
+          <div className={s.overlay}>
+            <p>{camError}</p>
+            <button onClick={startStream}>Reintentar</button>
+          </div>
+        )}
+        {count > 0 && <div className={s.count}>{count}</div>}
+        {flash && <div className={s.flash} />}
+      </div>
+
+      <div className={s.controls}>
+        {ev && ev.filters.length > 1 && (
+          <div className={s.chips}>
+            {ev.filters.map((id) => (
+              <button key={id} className={id === filter ? s.chipOn : s.chip} onClick={() => setFilter(id)} disabled={stage === "sending"}>
+                {FILTERS.find((f) => f.id === id)?.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {reviewing ? (
+          <>
+            <input
+              type="text"
+              className={s.name}
+              placeholder="Tu nombre (opcional)"
+              maxLength={40}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              disabled={stage === "sending"}
+            />
+            {error && <p className={s.error}>{error}</p>}
+            <div className={s.row}>
+              <button onClick={() => setStage("camera")} disabled={stage === "sending"}>
+                Repetir
+              </button>
+              <button className="primary" onClick={send} disabled={stage === "sending"}>
+                {stage === "sending" ? "Enviando…" : "Enviar a la pantalla"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={s.chips}>
+              {RATIOS.map((r) => (
+                <button key={r.id} className={r.id === ratio ? s.chipOn : s.chip} onClick={() => setRatio(r.id)}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <div className={s.shutterRow}>
+              <button
+                className={timer ? s.sideOn : s.side}
+                onClick={() => setTimer((t) => !t)}
+                aria-label="Temporizador de 3 segundos"
+                title="Temporizador de 3 segundos"
+              >
+                3s
+              </button>
+              <button className={s.shutter} onClick={shoot} disabled={!!camError || count > 0} aria-label="Hacer foto" />
+              <button
+                className={s.side}
+                onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}
+                disabled={!canFlip}
+                aria-label="Cambiar de cámara"
+                title="Cambiar de cámara"
+              >
+                ⟲
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
