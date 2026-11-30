@@ -461,8 +461,9 @@ function PhotoPanel({
   onLogoChange: (e: EventConfig) => void;
   setError: (m: string) => void;
 }) {
-  const [bg, setBg] = useState<LogoBg>("keep");
+  const [bg, setBg] = useState<LogoBg>("auto");
   const [busy, setBusy] = useState(false);
+  const [logoMsg, setLogoMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const setLogo = (p: Partial<EventConfig["logo"]>) => change({ logo: { ...cfg.logo, ...p } });
 
@@ -475,7 +476,17 @@ function PhotoPanel({
     if (!file) return;
     setBusy(true);
     try {
-      onLogoChange(await uploadLogo(ev.id, await prepareLogo(file, bg)));
+      const { blob, used } = await prepareLogo(file, bg);
+      onLogoChange(await uploadLogo(ev.id, blob));
+      setLogoMsg(
+        used === "black"
+          ? "Se quitó el fondo negro del logo."
+          : used === "white"
+            ? "Se quitó el fondo blanco del logo."
+            : bg === "auto"
+              ? "El logo ya tenía transparencia: se subió tal cual."
+              : "Se subió tal cual, sin quitar el fondo.",
+      );
     } catch (e) {
       handle(e, setError);
     } finally {
@@ -511,9 +522,10 @@ function PhotoPanel({
       <label className={s.field}>
         <span>Fondo del archivo</span>
         <select value={bg} onChange={(e) => setBg(e.target.value as LogoBg)}>
-          <option value="keep">Ya es transparente (PNG)</option>
-          <option value="black">Fondo negro → quitarlo</option>
-          <option value="white">Fondo blanco → quitarlo</option>
+          <option value="auto">Automático (recomendado)</option>
+          <option value="black">Quitar el fondo negro</option>
+          <option value="white">Quitar el fondo blanco</option>
+          <option value="keep">No tocar (tal cual)</option>
         </select>
       </label>
       <div className={s.row}>
@@ -536,6 +548,7 @@ function PhotoPanel({
           </button>
         )}
       </div>
+      {logoMsg && <p className={s.muted}>{logoMsg} Míralo arriba sobre el cuadriculado: lo gris es transparente.</p>}
       <label className={s.check}>
         <input type="checkbox" checked={cfg.logo.inPhoto} onChange={(e) => setLogo({ inPhoto: e.target.checked })} />
         Poner el logo dentro de la foto

@@ -262,7 +262,20 @@ export default function GuestApp() {
     setStage("sending");
     setError(null);
     try {
-      const out = await exportPhoto(st, filter, stillLevels.current, ev.logo, logoImg.current);
+      // el admin puede haber cambiado el logo mientras esta página estaba abierta: se comprueba antes de quemarlo
+      let cur = ev;
+      try {
+        cur = await fetchEvent(ev.id);
+        if (cur.logo.url !== ev.logo.url) {
+          const src = logoSrc(cur.id, cur.logo);
+          logoImg.current = src ? await loadImage(src).catch(() => null) : null;
+          setLogoUrl(src);
+        }
+        setEv(cur);
+      } catch {
+        // sin conexión con el servidor: se usa lo que ya teníamos
+      }
+      const out = await exportPhoto(st, filter, stillLevels.current, cur.logo, logoImg.current);
       await uploadPhoto(ev.id, name.trim(), filter, out);
       write("rc:name", name.trim());
       setResult((old) => {
