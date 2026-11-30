@@ -62,13 +62,20 @@ export default function GuestApp() {
 
   // ---------- Evento ----------
   useEffect(() => {
-    if (!eventId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- estado inicial según la URL
-      setError("Abre el enlace o escanea el QR de tu evento para hacerte una foto.");
-      setStage("error");
-      return;
-    }
-    fetchEvent(eventId)
+    // sin ?e= en la dirección: se abre el evento por defecto (el abierto más reciente)
+    const id: Promise<string | null> = eventId
+      ? Promise.resolve(eventId)
+      : fetch("/api/events/default", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => d?.id ?? null)
+          .catch(() => null);
+    id.then((found) => {
+      if (!found) {
+        setError("Abre el enlace o escanea el QR de tu evento para hacerte una foto.");
+        setStage("error");
+        return;
+      }
+      return fetchEvent(found)
       .then((e) => {
         setEv(e);
         setFilter(e.filters[0]);
@@ -90,6 +97,7 @@ export default function GuestApp() {
         setError(err?.status === 404 ? "Este evento no existe. Revisa el enlace o el QR." : "No se pudo cargar el evento. Revisa la conexión y recarga.");
         setStage("error");
       });
+    });
   }, [eventId]);
 
   // ---------- Cámara ----------
