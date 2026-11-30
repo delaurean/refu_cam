@@ -11,13 +11,16 @@ type Stage = "loading" | "error" | "consent" | "camera" | "review" | "sending" |
 
 const MAX_SIDE = 2048; // lado largo de la foto final
 
-/** Proporción ancho/alto según la opción elegida y la orientación de la cámara. */
+/**
+ * Proporción ancho/alto según la opción elegida.
+ * 16:9 es siempre horizontal y 9:16 siempre vertical; 4:3 sigue la orientación de la cámara.
+ */
 function ratioValue(id: RatioId, vw: number, vh: number): number {
-  const portrait = vh > vw;
   if (id === "orig") return vw / vh;
   if (id === "1:1") return 1;
-  const r = id === "4:3" ? 4 / 3 : 16 / 9;
-  return portrait ? 1 / r : r;
+  if (id === "16:9") return 16 / 9;
+  if (id === "9:16") return 9 / 16;
+  return vh > vw ? 3 / 4 : 4 / 3;
 }
 
 function cameraErrorMessage(e: unknown): string {

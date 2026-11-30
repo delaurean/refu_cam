@@ -1,7 +1,7 @@
 // Tipos compartidos entre servidor y navegador.
 
 export type FilterId = "sol" | "invertir" | "cine" | "natural";
-export type RatioId = "orig" | "4:3" | "16:9" | "1:1";
+export type RatioId = "orig" | "4:3" | "16:9" | "9:16" | "1:1";
 export type Status = "visible" | "hidden";
 export type PlayerMode = "single" | "mosaic" | "fall";
 export type LogoPos = "br" | "bl" | "tr" | "tl" | "bc";
@@ -17,6 +17,7 @@ export const RATIOS: { id: RatioId; label: string }[] = [
   { id: "orig", label: "Cámara" },
   { id: "4:3", label: "4:3" },
   { id: "16:9", label: "16:9" },
+  { id: "9:16", label: "9:16" },
   { id: "1:1", label: "1:1" },
 ];
 
