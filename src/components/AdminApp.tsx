@@ -105,6 +105,15 @@ function EventList() {
 
 // ======================= Un evento =======================
 
+/** Lo que se cambia con el botón Guardar. */
+const editable = (e: EventConfig) => ({
+  name: e.name.trim(),
+  open: e.open,
+  filters: e.filters,
+  logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto },
+  player: e.player,
+});
+
 type Tab = "all" | "visible" | "hidden";
 
 function EventAdmin({ id }: { id: string }) {
@@ -114,12 +123,17 @@ function EventAdmin({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [zoom, setZoom] = useState<Photo | null>(null);
+  // los ajustes se editan en un borrador y solo se aplican al pulsar Guardar
+  const [draft, setDraft] = useState<EventConfig | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState(false);
 
   useEffect(() => {
     fetchEvent<EventConfig>(id)
       .then((e) => {
         if (!("albumKey" in e)) return goLogin();
         setEv(e);
+        setDraft(e);
       })
       .catch((e) => handle(e, setError));
   }, [id]);
@@ -141,14 +155,52 @@ function EventAdmin({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [refresh]);
 
-  const save = async (patch: Record<string, unknown>) => {
+  const dirty = !!ev && !!draft && JSON.stringify(editable(ev)) !== JSON.stringify(editable(draft));
+
+  const change = (patch: Partial<EventConfig>) => {
+    setDraft((d) => (d ? { ...d, ...patch } : d));
+    setSavedMsg(false);
+  };
+
+  const saveDraft = async () => {
+    if (!draft) return;
+    setSaving(true);
     try {
-      setEv(await updateEvent(id, patch));
+      const next = await updateEvent(id, editable(draft));
+      setEv(next);
+      setDraft(next);
       setError(null);
+      setSavedMsg(true);
+    } catch (e) {
+      handle(e, setError);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // el logo se sube o se quita al momento: se actualiza también en el borrador sin tocar lo demás
+  const onLogoChange = (next: EventConfig) => {
+    setEv(next);
+    setDraft((d) => (d ? { ...d, logo: { ...d.logo, url: next.logo.url } } : next));
+  };
+
+  const newAlbumKey = async () => {
+    if (!confirm("El enlace de álbum anterior dejará de funcionar. ¿Seguro?")) return;
+    try {
+      const next = await updateEvent(id, { newAlbumKey: true });
+      setEv((cur) => (cur ? { ...cur, albumKey: next.albumKey } : next));
     } catch (e) {
       handle(e, setError);
     }
   };
+
+  // avisar si se cierra la página con cambios sin guardar
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const toggle = async (p: Photo) => {
     const status = p.status === "visible" ? "hidden" : "visible";
@@ -173,7 +225,7 @@ function EventAdmin({ id }: { id: string }) {
     }
   };
 
-  if (!ev)
+  if (!ev || !draft)
     return (
       <main className={s.page}>
         <p className={error ? s.error : s.muted}>{error ?? "Cargando…"}</p>
@@ -237,11 +289,21 @@ function EventAdmin({ id }: { id: string }) {
         </section>
 
         <aside className={s.side}>
-          <LinksPanel ev={ev} onNewKey={() => confirm("El enlace de álbum anterior dejará de funcionar. ¿Seguro?") && save({ newAlbumKey: true })} />
-          <PlayerPanel ev={ev} save={save} />
-          <PhotoPanel ev={ev} setEv={setEv} save={save} setError={setError} />
+          <div className={dirty ? s.saveBarDirty : s.saveBar}>
+            <span>{dirty ? "Hay cambios sin guardar" : savedMsg ? "Cambios guardados ✓" : "Todo guardado"}</span>
+            <span className={s.grow} />
+            <button onClick={() => setDraft(ev)} disabled={!dirty || saving}>
+              Descartar
+            </button>
+            <button className="primary" onClick={saveDraft} disabled={!dirty || saving || !draft.name.trim()}>
+              {saving ? "Guardando…" : "Guardar"}
+            </button>
+          </div>
+          <LinksPanel ev={ev} onNewKey={newAlbumKey} />
+          <PlayerPanel cfg={draft} change={change} />
+          <PhotoPanel ev={ev} cfg={draft} change={change} onLogoChange={onLogoChange} setError={setError} />
           <DownloadPanel ev={ev} photos={photos} />
-          <DangerPanel ev={ev} save={save} setError={setError} />
+          <DangerPanel ev={ev} cfg={draft} change={change} setError={setError} />
         </aside>
       </div>
 
@@ -342,41 +404,36 @@ const MODES: { id: PlayerMode; label: string }[] = [
   { id: "fall", label: "Cayendo" },
 ];
 
-function PlayerPanel({ ev, save }: { ev: EventConfig; save: (p: Record<string, unknown>) => void }) {
-  const [seconds, setSeconds] = useState(ev.player.seconds);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const setPlayer = (p: Partial<EventConfig["player"]>) => save({ player: { ...ev.player, ...p } });
-  const onSeconds = (v: number) => {
-    setSeconds(v);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setPlayer({ seconds: v }), 400);
-  };
+type Change = (patch: Partial<EventConfig>) => void;
+
+function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
+  const setPlayer = (p: Partial<EventConfig["player"]>) => change({ player: { ...cfg.player, ...p } });
   return (
     <div className={s.panel}>
       <h2>Player</h2>
       <div className={s.segment}>
         {MODES.map((m) => (
-          <button key={m.id} className={ev.player.mode === m.id ? s.segOn : s.seg} onClick={() => setPlayer({ mode: m.id })}>
+          <button key={m.id} className={cfg.player.mode === m.id ? s.segOn : s.seg} onClick={() => setPlayer({ mode: m.id })}>
             {m.label}
           </button>
         ))}
       </div>
       <label className={s.field}>
         <span>
-          {ev.player.mode === "mosaic" ? "Cambio cada" : ev.player.mode === "fall" ? "Una foto nueva cada" : "Cada foto se ve"}{" "}
-          <strong>{seconds} s</strong>
+          {cfg.player.mode === "mosaic" ? "Cambio cada" : cfg.player.mode === "fall" ? "Una foto nueva cada" : "Cada foto se ve"}{" "}
+          <strong>{cfg.player.seconds} s</strong>
         </span>
-        <input type="range" min={1} max={30} step={0.5} value={seconds} onChange={(e) => onSeconds(Number(e.target.value))} />
+        <input type="range" min={1} max={30} step={0.5} value={cfg.player.seconds} onChange={(e) => setPlayer({ seconds: Number(e.target.value) })} />
       </label>
       <label className={s.check}>
-        <input type="checkbox" checked={ev.player.names} onChange={(e) => setPlayer({ names: e.target.checked })} />
+        <input type="checkbox" checked={cfg.player.names} onChange={(e) => setPlayer({ names: e.target.checked })} />
         Mostrar el nombre
       </label>
       <label className={s.check}>
-        <input type="checkbox" checked={ev.player.newFirst} onChange={(e) => setPlayer({ newFirst: e.target.checked })} />
+        <input type="checkbox" checked={cfg.player.newFirst} onChange={(e) => setPlayer({ newFirst: e.target.checked })} />
         Las fotos nuevas pasan delante
       </label>
-      <p className={s.muted}>Los cambios llegan al player en unos segundos.</p>
+      <p className={s.muted}>Al guardar, los cambios llegan al player en unos segundos.</p>
     </div>
   );
 }
@@ -393,32 +450,32 @@ const POSITIONS: { id: LogoPos; label: string }[] = [
 
 function PhotoPanel({
   ev,
-  setEv,
-  save,
+  cfg,
+  change,
+  onLogoChange,
   setError,
 }: {
   ev: EventConfig;
-  setEv: (e: EventConfig) => void;
-  save: (p: Record<string, unknown>) => void;
+  cfg: EventConfig;
+  change: Change;
+  onLogoChange: (e: EventConfig) => void;
   setError: (m: string) => void;
 }) {
   const [bg, setBg] = useState<LogoBg>("keep");
   const [busy, setBusy] = useState(false);
-  const [size, setSize] = useState(ev.logo.size);
   const fileRef = useRef<HTMLInputElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const setLogo = (p: Partial<EventConfig["logo"]>) => save({ logo: { ...ev.logo, ...p } });
+  const setLogo = (p: Partial<EventConfig["logo"]>) => change({ logo: { ...cfg.logo, ...p } });
 
   const toggleFilter = (f: FilterId) => {
-    const next = ev.filters.includes(f) ? ev.filters.filter((x) => x !== f) : [...ev.filters, f];
-    if (next.length) save({ filters: next });
+    const next = cfg.filters.includes(f) ? cfg.filters.filter((x) => x !== f) : [...cfg.filters, f];
+    if (next.length) change({ filters: next });
   };
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
     try {
-      setEv(await uploadLogo(ev.id, await prepareLogo(file, bg)));
+      onLogoChange(await uploadLogo(ev.id, await prepareLogo(file, bg)));
     } catch (e) {
       handle(e, setError);
     } finally {
@@ -432,7 +489,7 @@ function PhotoPanel({
     <div className={s.panel}>
       <h2>Fotos</h2>
       <label className={s.check}>
-        <input type="checkbox" checked={ev.open} onChange={(e) => save({ open: e.target.checked })} />
+        <input type="checkbox" checked={cfg.open} onChange={(e) => change({ open: e.target.checked })} />
         Aceptar fotos nuevas
       </label>
 
@@ -440,7 +497,7 @@ function PhotoPanel({
       <div className={s.checks}>
         {FILTERS.map((f) => (
           <label key={f.id} className={s.check}>
-            <input type="checkbox" checked={ev.filters.includes(f.id)} onChange={() => toggleFilter(f.id)} />
+            <input type="checkbox" checked={cfg.filters.includes(f.id)} onChange={() => toggleFilter(f.id)} />
             {f.label}
           </label>
         ))}
@@ -469,7 +526,7 @@ function PhotoPanel({
             className="danger"
             onClick={async () => {
               try {
-                setEv(await removeLogo(ev.id));
+                onLogoChange(await removeLogo(ev.id));
               } catch (e) {
                 handle(e, setError);
               }
@@ -480,12 +537,12 @@ function PhotoPanel({
         )}
       </div>
       <label className={s.check}>
-        <input type="checkbox" checked={ev.logo.inPhoto} onChange={(e) => setLogo({ inPhoto: e.target.checked })} />
+        <input type="checkbox" checked={cfg.logo.inPhoto} onChange={(e) => setLogo({ inPhoto: e.target.checked })} />
         Poner el logo dentro de la foto
       </label>
       <label className={s.field}>
         <span>Posición</span>
-        <select value={ev.logo.pos} onChange={(e) => setLogo({ pos: e.target.value as LogoPos })}>
+        <select value={cfg.logo.pos} onChange={(e) => setLogo({ pos: e.target.value as LogoPos })}>
           {POSITIONS.map((p) => (
             <option key={p.id} value={p.id}>
               {p.label}
@@ -495,22 +552,13 @@ function PhotoPanel({
       </label>
       <label className={s.field}>
         <span>
-          Tamaño <strong>{size}%</strong>
+          Tamaño <strong>{cfg.logo.size}%</strong>
         </span>
-        <input
-          type="range"
-          min={5}
-          max={60}
-          value={size}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setSize(v);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => setLogo({ size: v }), 400);
-          }}
-        />
+        <input type="range" min={5} max={60} value={cfg.logo.size} onChange={(e) => setLogo({ size: Number(e.target.value) })} />
       </label>
-      <p className={s.muted}>El logo y los filtros se aplican a las fotos nuevas, no a las que ya se hicieron.</p>
+      <p className={s.muted}>
+        El archivo del logo se sube o se quita al momento; lo demás se aplica al pulsar Guardar. Solo afecta a las fotos nuevas.
+      </p>
     </div>
   );
 }
@@ -549,8 +597,7 @@ function DownloadPanel({ ev, photos }: { ev: EventConfig; photos: Photo[] }) {
 
 // ---------- Nombre y borrar ----------
 
-function DangerPanel({ ev, save, setError }: { ev: EventConfig; save: (p: Record<string, unknown>) => void; setError: (m: string) => void }) {
-  const [name, setName] = useState(ev.name);
+function DangerPanel({ ev, cfg, change, setError }: { ev: EventConfig; cfg: EventConfig; change: Change; setError: (m: string) => void }) {
   const del = async () => {
     const typed = prompt(`Se borrarán el evento y TODAS sus fotos para siempre. No se puede deshacer.\n\nEscribe el nombre del evento para confirmar:\n${ev.name}`);
     if (typed === null) return;
@@ -565,12 +612,10 @@ function DangerPanel({ ev, save, setError }: { ev: EventConfig; save: (p: Record
   return (
     <div className={s.panel}>
       <h2>Evento</h2>
-      <div className={s.row}>
-        <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
-        <button disabled={!name.trim() || name.trim() === ev.name} onClick={() => save({ name })}>
-          Renombrar
-        </button>
-      </div>
+      <label className={s.field}>
+        <span>Nombre</span>
+        <input type="text" value={cfg.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} />
+      </label>
       <button className="danger" onClick={del}>
         Borrar evento y fotos
       </button>

@@ -87,10 +87,10 @@ void main() {
     vec3 x = clamp((c - lo * 0.85) / (hi * 1.03 - lo * 0.85), 0.0, 1.0);
     x = mix(x, x * x * (3.0 - 2.0 * x), 0.6);
     float l = luma(x);
-    x = mix(vec3(l), x, 1.22);
+    x = mix(vec3(l), x, 0.9); // la curva en S ya satura: aquí se compensa un poco
     float sh = 1.0 - smoothstep(0.0, 0.55, l);
     float hl = smoothstep(0.45, 1.0, l);
-    x += vec3(-0.035, 0.012, 0.05) * sh + vec3(0.045, 0.012, -0.04) * hl;
+    x += vec3(-0.025, 0.008, 0.035) * sh + vec3(0.03, 0.008, -0.025) * hl;
     x = clamp(x, 0.0, 1.0);
     x = 0.03 + x * 0.95;
     vec2 q = v_pos - 0.5;

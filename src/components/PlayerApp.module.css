@@ -189,6 +189,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cardBack {
+  box-shadow: 0 0.8vmin 2vmin rgba(0, 0, 0, 0.5);
+}
+.cardFront {
+  box-shadow: 0 3vmin 7vmin rgba(0, 0, 0, 0.7);
+}
 @keyframes fall {
   from {
     transform: translate(calc((100vw - var(--w) * 1.1) * var(--x0)), -110%) rotate(var(--r0));

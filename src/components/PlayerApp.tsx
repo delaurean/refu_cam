@@ -416,51 +416,94 @@ function Mosaic({ playlist, settings, version, paused, skipTick }: ModeProps) {
 
 // ======================= Cayendo =======================
 
-type Card = { photo: Photo; key: number; x0: number; x1: number; r0: number; r1: number; w: number; dur: number; z: number };
+// Tres planos: las de detrás son pequeñas, lentas, oscuras y algo desenfocadas;
+// las de delante, grandes y más rápidas. Así se nota la profundidad.
+const LAYERS = [
+  { w: [16, 20], dur: [24, 28], light: 0.55, blur: 1.4, z: 10 }, // fondo
+  { w: [24, 28], dur: [17, 20], light: 0.8, blur: 0, z: 20 }, // medio
+  { w: [33, 39], dur: [12, 14], light: 1, blur: 0, z: 30 }, // delante
+];
+const MIN_GAP_S = 2; // nunca más de una foto cada 2 s, aunque el admin ponga menos
+
+type Card = {
+  photo: Photo;
+  key: number;
+  x0: number;
+  x1: number;
+  r0: number;
+  r1: number;
+  w: number;
+  dur: number;
+  layer: number;
+};
+
+const between = ([a, b]: number[]) => a + Math.random() * (b - a);
 
 function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
   const [cards, setCards] = useState<Card[]>([]);
   const keyRef = useRef(0);
   const busy = useRef(false);
+  const nextAt = useRef(0); // cuándo puede caer la siguiente
   const lastSpawn = useRef(0);
-  const lastX = useRef(0.5);
+  const recentX = useRef<number[]>([]);
+  const lastLayer = useRef(-1);
+  const live = useRef({ settings, paused });
+  useEffect(() => {
+    live.current = { settings, paused };
+  });
 
   const spawn = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
+    const now = Date.now();
+    lastSpawn.current = now;
+    // el turno se reserva ANTES de cargar la foto: aunque tarde, no se juntan varias
+    nextAt.current = now + Math.max(MIN_GAP_S, live.current.settings.seconds) * 1000;
     try {
-      const p = playlist.next(settings.newFirst);
+      const p = playlist.next(live.current.settings.newFirst);
       if (!p || !(await preload(p.url))) return;
-      lastSpawn.current = Date.now();
-      const depth = Math.random(); // 0 = lejos (pequeña y lenta), 1 = cerca
-      const w = 22 + depth * 14; // vmin
-      // posición 0..1 a lo ancho, lejos de la anterior para que se repartan
+      // plano distinto del anterior
+      const options = [0, 1, 2].filter((l) => l !== lastLayer.current);
+      const layer = options[Math.floor(Math.random() * options.length)];
+      lastLayer.current = layer;
+      // posición a lo ancho lejos de las dos últimas
       let x0 = Math.random();
-      for (let i = 0; i < 6 && Math.abs(x0 - lastX.current) < 0.3; i++) x0 = Math.random();
-      lastX.current = x0;
+      for (let i = 0; i < 12 && recentX.current.some((x) => Math.abs(x - x0) < 0.22); i++) x0 = Math.random();
+      recentX.current = [x0, ...recentX.current].slice(0, 2);
+      const L = LAYERS[layer];
       const card: Card = {
         photo: p,
         key: ++keyRef.current,
         x0,
-        x1: Math.min(1, Math.max(0, x0 + (Math.random() - 0.5) * 0.35)),
-        r0: (Math.random() - 0.5) * 24,
-        r1: (Math.random() - 0.5) * 40,
-        w,
-        dur: 16 - depth * 5 + Math.random() * 3,
-        z: Math.round(depth * 100),
+        x1: Math.min(1, Math.max(0, x0 + (Math.random() - 0.5) * 0.3)),
+        r0: (Math.random() - 0.5) * 20,
+        r1: (Math.random() - 0.5) * 36,
+        w: between(L.w),
+        dur: between(L.dur),
+        layer,
       };
-      setCards((cur) => [...cur.slice(-24), card]);
+      setCards((cur) => [...cur.slice(-30), card]);
     } finally {
       busy.current = false;
     }
-  }, [playlist, settings.newFirst]);
+  }, [playlist]);
 
+  // reloj: mira 5 veces por segundo si toca soltar otra foto
   useEffect(() => {
-    if (paused) return;
-    const gap = settings.newFirst && playlist.hasFresh() ? 800 : settings.seconds * 1000;
-    const t = setTimeout(spawn, Math.max(0, lastSpawn.current + gap - Date.now()));
-    return () => clearTimeout(t);
-  }, [paused, cards.length, settings.seconds, settings.newFirst, spawn, version, playlist]);
+    nextAt.current = Date.now() + 300;
+    const t = setInterval(() => {
+      const { settings: st, paused: pz } = live.current;
+      const now = Date.now();
+      if (pz) {
+        nextAt.current = Math.max(nextAt.current, now + 200);
+        return;
+      }
+      // una foto nueva con "nuevas primero" no espera el turno entero (pero sí 1,5 s desde la anterior)
+      const due = st.newFirst && playlist.hasFresh() ? Math.min(nextAt.current, lastSpawn.current + 1500) : nextAt.current;
+      if (now >= due) spawn();
+    }, 200);
+    return () => clearInterval(t);
+  }, [spawn, playlist]);
 
   // quitar las que se ocultan desde el admin
   useEffect(() => {
@@ -474,29 +517,32 @@ function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
 
   return (
     <div className={paused ? `${s.fall} ${s.fallPaused}` : s.fall}>
-      {cards.map((c) => (
-        <div
-          key={c.key}
-          className={s.card}
-          onAnimationEnd={() => setCards((cur) => cur.filter((x) => x.key !== c.key))}
-          style={
-            {
-              "--x0": c.x0,
-              "--x1": c.x1,
-              "--r0": `${c.r0}deg`,
-              "--r1": `${c.r1}deg`,
-              "--w": `${c.w}vmin`,
-              "--dur": `${c.dur}s`,
-              zIndex: c.z,
-              filter: `brightness(${0.75 + (c.z / 100) * 0.25})`,
-            } as React.CSSProperties
-          }
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={c.photo.url} alt={c.photo.name} />
-          {settings.names && c.photo.name ? <span>{c.photo.name}</span> : <span>&nbsp;</span>}
-        </div>
-      ))}
+      {cards.map((c) => {
+        const L = LAYERS[c.layer];
+        return (
+          <div
+            key={c.key}
+            className={`${s.card} ${c.layer === 2 ? s.cardFront : c.layer === 0 ? s.cardBack : ""}`}
+            onAnimationEnd={() => setCards((cur) => cur.filter((x) => x.key !== c.key))}
+            style={
+              {
+                "--x0": c.x0,
+                "--x1": c.x1,
+                "--r0": `${c.r0}deg`,
+                "--r1": `${c.r1}deg`,
+                "--w": `${c.w}vmin`,
+                "--dur": `${c.dur}s`,
+                zIndex: L.z,
+                filter: `brightness(${L.light})${L.blur ? ` blur(${L.blur}px)` : ""}`,
+              } as React.CSSProperties
+            }
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={c.photo.url} alt={c.photo.name} />
+            {settings.names && c.photo.name ? <span>{c.photo.name}</span> : <span>&nbsp;</span>}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -356,3 +356,29 @@
   max-width: 900px;
   flex-wrap: wrap;
 }
+
+/* ---- barra de guardar ---- */
+.saveBar,
+.saveBarDirty {
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--muted);
+}
+.saveBarDirty {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+.saveBar button,
+.saveBarDirty button {
+  padding: 8px 14px;
+}
