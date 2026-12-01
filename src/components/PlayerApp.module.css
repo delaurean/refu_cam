@@ -158,9 +158,6 @@
   position: absolute;
   inset: 0;
 }
-.fallPaused .card {
-  animation-play-state: paused;
-}
 .card {
   position: absolute;
   top: 0;
@@ -169,8 +166,18 @@
   padding: calc(var(--w) * 0.04) calc(var(--w) * 0.04) 0;
   background: #f4f4f0;
   box-shadow: 0 1.5vmin 4vmin rgba(0, 0, 0, 0.55);
-  animation: fall var(--dur) linear both;
   will-change: transform;
+  touch-action: none; /* para poder arrastrarlas con el dedo en una pantalla táctil */
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.card.cardHeld {
+  cursor: grabbing;
+  box-shadow: 0 4vmin 9vmin rgba(0, 0, 0, 0.75);
+}
+.idle .card {
+  cursor: none;
 }
 .card img {
   display: block;
@@ -195,11 +202,18 @@
 .cardFront {
   box-shadow: 0 3vmin 7vmin rgba(0, 0, 0, 0.7);
 }
-@keyframes fall {
-  from {
-    transform: translate(calc((100vw - var(--w) * 1.1) * var(--x0)), -110%) rotate(var(--r0));
-  }
-  to {
-    transform: translate(calc((100vw - var(--w) * 1.1) * var(--x1)), 110vh) rotate(var(--r1));
-  }
+
+.toast {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 700;
+  z-index: 2000;
+  pointer-events: none;
 }

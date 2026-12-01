@@ -29,6 +29,8 @@ export type PlayerSettings = {
   names: boolean;
   /** las fotos nuevas pasan delante del repaso */
   newFirst: boolean;
+  /** velocidad de caída en el modo Cayendo (1 = normal) */
+  fallSpeed: number;
 };
 
 export type LogoSettings = {
@@ -69,7 +71,7 @@ export type Photo = {
   thumbUrl: string;
 };
 
-export const DEFAULT_PLAYER: PlayerSettings = { mode: "single", seconds: 6, names: true, newFirst: true };
+export const DEFAULT_PLAYER: PlayerSettings = { mode: "single", seconds: 6, names: true, newFirst: true, fallSpeed: 1 };
 export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
 export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine"];
 

@@ -425,6 +425,21 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         </span>
         <input type="range" min={1} max={30} step={0.5} value={cfg.player.seconds} onChange={(e) => setPlayer({ seconds: Number(e.target.value) })} />
       </label>
+      {cfg.player.mode === "fall" && (
+        <label className={s.field}>
+          <span>
+            Velocidad de caída <strong>×{cfg.player.fallSpeed}</strong>
+          </span>
+          <input
+            type="range"
+            min={0.25}
+            max={4}
+            step={0.25}
+            value={cfg.player.fallSpeed}
+            onChange={(e) => setPlayer({ fallSpeed: Number(e.target.value) })}
+          />
+        </label>
+      )}
       <label className={s.check}>
         <input type="checkbox" checked={cfg.player.names} onChange={(e) => setPlayer({ names: e.target.checked })} />
         Mostrar el nombre
@@ -434,6 +449,11 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         Las fotos nuevas pasan delante
       </label>
       <p className={s.muted}>Al guardar, los cambios llegan al player en unos segundos.</p>
+      <p className={s.muted}>
+        Atajos en el player: → más rápido · ← más lento (en Cayendo; vuelve a la velocidad guardada al cambiarla aquí) ·
+        Espacio pausa · N siguiente · F pantalla completa · H info. En Cayendo las fotos se pueden coger con el ratón o el
+        dedo y lanzar hacia un lado.
+      </p>
     </div>
   );
 }

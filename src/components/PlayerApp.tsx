@@ -99,6 +99,14 @@ export default function PlayerApp() {
   const [playlist] = useState(() => new Playlist());
   const [version, setVersion] = useState(0); // sube cuando cambia la lista
   const [skipTick, setSkipTick] = useState(0); // tecla N
+  // velocidad de caída: la del admin; las flechas la cambian solo en esta pantalla
+  const [speedOverride, setSpeedOverride] = useState<{ base: number; value: number } | null>(null);
+  const [speedToast, setSpeedToast] = useState<string | null>(null);
+  const fallSpeed = speedOverride && speedOverride.base === settings.fallSpeed ? speedOverride.value : settings.fallSpeed;
+  const speedRef = useRef({ fallSpeed, base: settings.fallSpeed, mode: settings.mode });
+  useEffect(() => {
+    speedRef.current = { fallSpeed, base: settings.fallSpeed, mode: settings.mode };
+  });
 
   // Service Worker: el player sigue funcionando sin wifi con lo que ya descargó
   useEffect(() => {
@@ -169,6 +177,14 @@ export default function PlayerApp() {
         setHud((h) => ({ ...h, paused: !h.paused }));
       } else if (e.key === "n" || e.key === "N") setSkipTick((t) => t + 1);
       else if (e.key === "h" || e.key === "H") setShowHud((v) => !v);
+      else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && speedRef.current.mode === "fall") {
+        e.preventDefault();
+        const { fallSpeed: cur, base } = speedRef.current;
+        const next = Math.round(Math.min(6, Math.max(0.2, cur * (e.key === "ArrowRight" ? 1.25 : 0.8))) * 100) / 100;
+        speedRef.current.fallSpeed = next; // al momento: varias pulsaciones seguidas suman
+        setSpeedOverride({ base, value: next });
+        setSpeedToast(`Velocidad ×${next.toLocaleString("es")}`);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -190,7 +206,14 @@ export default function PlayerApp() {
     };
   }, []);
 
-  const common = { playlist, settings, version, paused: hud.paused, skipTick };
+  // el aviso de velocidad desaparece solo
+  useEffect(() => {
+    if (!speedToast) return;
+    const t = setTimeout(() => setSpeedToast(null), 1400);
+    return () => clearTimeout(t);
+  }, [speedToast]);
+
+  const common = { playlist, settings, version, paused: hud.paused, skipTick, fallSpeed };
 
   return (
     <main className={idle ? `${s.player} ${s.idle}` : s.player} onDoubleClick={() => document.documentElement.requestFullscreen().catch(() => {})}>
@@ -210,13 +233,14 @@ export default function PlayerApp() {
         <Single {...common} />
       )}
 
+      {speedToast && <span className={s.toast}>{speedToast}</span>}
       {!hud.online && <span className={s.offline}>sin conexión · sigue con las fotos guardadas</span>}
       {showHud && (
         <div className={s.hud}>
           <strong>{name}</strong>
           <span>{hud.count} fotos visibles · modo {settings.mode === "single" ? "una a una" : settings.mode === "mosaic" ? "mosaico" : "cayendo"} · {settings.seconds} s</span>
           <span>{hud.online ? "conectado" : "sin conexión"}{hud.paused ? " · PAUSA" : ""}</span>
-          <span className={s.keys}>F pantalla completa · Espacio pausa · N siguiente · H ocultar</span>
+          <span className={s.keys}>F pantalla completa · Espacio pausa · N siguiente · ← → velocidad de caída · H ocultar</span>
         </div>
       )}
     </main>
@@ -242,7 +266,14 @@ function warm(url: string) {
   run();
 }
 
-type ModeProps = { playlist: Playlist; settings: PlayerSettings; version: number; paused: boolean; skipTick: number };
+type ModeProps = {
+  playlist: Playlist;
+  settings: PlayerSettings;
+  version: number;
+  paused: boolean;
+  skipTick: number;
+  fallSpeed: number;
+};
 
 // ======================= Una a una =======================
 
@@ -424,22 +455,30 @@ const LAYERS = [
   { w: [33, 39], dur: [12, 14], light: 1, blur: 0, z: 30 }, // delante
 ];
 const MIN_GAP_S = 2; // nunca más de una foto cada 2 s, aunque el admin ponga menos
+const THROW_SPEED = 450; // px/s: soltarla más rápido que esto = lanzarla
+const GRAVITY = 1400; // px/s² para las lanzadas
 
-type Card = {
-  photo: Photo;
-  key: number;
-  x0: number;
-  x1: number;
-  r0: number;
-  r1: number;
-  w: number;
-  dur: number;
-  layer: number;
+type Card = { photo: Photo; key: number; layer: number; w: number /* vmin */ };
+
+/** Estado físico de una foto (se mueve fuera de React, cada fotograma). */
+type Body = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vrot: number;
+  drift: number; // deriva lateral al caer (px/s)
+  fall: number; // velocidad de caída a ×1 (px/s)
+  wPx: number;
+  hPx: number;
+  state: "fall" | "held" | "thrown";
+  grab: { dx: number; dy: number; lastX: number; lastY: number; lastT: number; svx: number; svy: number };
 };
 
 const between = ([a, b]: number[]) => a + Math.random() * (b - a);
 
-function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
+function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: ModeProps) {
   const [cards, setCards] = useState<Card[]>([]);
   const keyRef = useRef(0);
   const busy = useRef(false);
@@ -447,10 +486,17 @@ function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
   const lastSpawn = useRef(0);
   const recentX = useRef<number[]>([]);
   const lastLayer = useRef(-1);
-  const live = useRef({ settings, paused });
+  const bodies = useRef(new Map<number, Body>());
+  const els = useRef(new Map<number, HTMLDivElement>());
+  const live = useRef({ settings, paused, fallSpeed });
   useEffect(() => {
-    live.current = { settings, paused };
+    live.current = { settings, paused, fallSpeed };
   });
+
+  const removeCard = useCallback((key: number) => {
+    bodies.current.delete(key);
+    setCards((cur) => cur.filter((c) => c.key !== key));
+  }, []);
 
   const spawn = useCallback(async () => {
     if (busy.current) return;
@@ -467,22 +513,32 @@ function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
       const layer = options[Math.floor(Math.random() * options.length)];
       lastLayer.current = layer;
       // posición a lo ancho lejos de las dos últimas
-      let x0 = Math.random();
-      for (let i = 0; i < 12 && recentX.current.some((x) => Math.abs(x - x0) < 0.22); i++) x0 = Math.random();
-      recentX.current = [x0, ...recentX.current].slice(0, 2);
+      let fx = Math.random();
+      for (let i = 0; i < 12 && recentX.current.some((x) => Math.abs(x - fx) < 0.22); i++) fx = Math.random();
+      recentX.current = [fx, ...recentX.current].slice(0, 2);
       const L = LAYERS[layer];
-      const card: Card = {
-        photo: p,
-        key: ++keyRef.current,
-        x0,
-        x1: Math.min(1, Math.max(0, x0 + (Math.random() - 0.5) * 0.3)),
-        r0: (Math.random() - 0.5) * 20,
-        r1: (Math.random() - 0.5) * 36,
-        w: between(L.w),
-        dur: between(L.dur),
-        layer,
-      };
-      setCards((cur) => [...cur.slice(-30), card]);
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const w = between(L.w);
+      const wPx = (w * Math.min(W, H)) / 100;
+      // alto aproximado: marco + foto (máx. 1,3 veces el ancho) + pie con el nombre
+      const hPx = wPx * 0.92 * Math.min(p.h / p.w, 1.3) + wPx * 0.2;
+      const key = ++keyRef.current;
+      bodies.current.set(key, {
+        x: fx * (W - wPx * 1.1),
+        y: -hPx - 30,
+        vx: 0,
+        vy: 0,
+        rot: (Math.random() - 0.5) * 20,
+        vrot: (Math.random() - 0.5) * 3,
+        drift: (Math.random() - 0.5) * 30,
+        fall: (H + hPx + 60) / between(L.dur),
+        wPx,
+        hPx,
+        state: "fall",
+        grab: { dx: 0, dy: 0, lastX: 0, lastY: 0, lastT: 0, svx: 0, svy: 0 },
+      });
+      setCards((cur) => [...cur.slice(-30), { photo: p, key, layer, w }]);
     } finally {
       busy.current = false;
     }
@@ -505,10 +561,109 @@ function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
     return () => clearInterval(t);
   }, [spawn, playlist]);
 
+  // física: cada fotograma se mueven las fotos y se pinta su posición directamente en el DOM
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      const { paused: pz, fallSpeed: speed } = live.current;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      for (const [key, b] of bodies.current) {
+        if (!pz && b.state === "fall") {
+          // vuelve con suavidad a su caída normal (también después de soltarla sin impulso)
+          const k = Math.min(1, dt * 3);
+          b.vy += (b.fall * speed - b.vy) * k;
+          b.vx += (b.drift - b.vx) * k;
+          b.vrot += ((b.drift / 30) * 2 - b.vrot) * k;
+        } else if (b.state === "thrown") {
+          // las lanzadas siguen volando aunque el player esté en pausa
+          b.vy += GRAVITY * dt;
+          b.vx *= 1 - 0.25 * dt;
+        }
+        if (b.state === "thrown" || (!pz && b.state === "fall")) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.rot += b.vrot * dt;
+        }
+        const out =
+          b.y > H + 40 || (b.state === "thrown" && (b.x + b.wPx < -40 || b.x > W + 40 || b.y > H + 40));
+        if (out && b.state !== "held") {
+          removeCard(key);
+          continue;
+        }
+        const el = els.current.get(key);
+        if (el) el.style.transform = `translate(${b.x}px, ${b.y}px) rotate(${b.rot}deg)${b.state === "held" ? " scale(1.06)" : ""}`;
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [removeCard]);
+
+  // ---------- coger y lanzar ----------
+  const onDown = (key: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = bodies.current.get(key);
+    if (!b) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId); // sigue al dedo aunque se salga de la foto
+    } catch {}
+    b.state = "held";
+    b.grab = { dx: e.clientX - b.x, dy: e.clientY - b.y, lastX: e.clientX, lastY: e.clientY, lastT: e.timeStamp, svx: 0, svy: 0 };
+    const el = els.current.get(key);
+    if (el) {
+      el.style.zIndex = "1000";
+      el.style.filter = "none";
+      el.classList.add(s.cardHeld);
+    }
+  };
+  const onMove = (key: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = bodies.current.get(key);
+    if (!b || b.state !== "held") return;
+    const g = b.grab;
+    const dt = Math.max(1, e.timeStamp - g.lastT) / 1000;
+    // velocidad suavizada del puntero: es la que se usa al soltar
+    g.svx = g.svx * 0.6 + ((e.clientX - g.lastX) / dt) * 0.4;
+    g.svy = g.svy * 0.6 + ((e.clientY - g.lastY) / dt) * 0.4;
+    g.lastX = e.clientX;
+    g.lastY = e.clientY;
+    g.lastT = e.timeStamp;
+    b.x = e.clientX - g.dx;
+    b.y = e.clientY - g.dy;
+    b.rot += (Math.max(-25, Math.min(25, g.svx * 0.02)) - b.rot) * 0.2; // se inclina hacia donde la mueves
+  };
+  const onUp = (key: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = bodies.current.get(key);
+    if (!b || b.state !== "held") return;
+    const g = b.grab;
+    // si el dedo se quedó quieto antes de soltar, no hay impulso
+    const still = e.timeStamp - g.lastT > 90;
+    const vx = still ? 0 : g.svx;
+    const vy = still ? 0 : g.svy;
+    if (Math.hypot(vx, vy) > THROW_SPEED) {
+      b.state = "thrown";
+      b.vx = vx;
+      b.vy = vy;
+      b.vrot = vx * 0.35;
+    } else {
+      b.state = "fall";
+      b.vx = vx * 0.3;
+      b.vy = vy * 0.3;
+    }
+    els.current.get(key)?.classList.remove(s.cardHeld);
+  };
+
   // quitar las que se ocultan desde el admin
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- la lista viene de fuera (sondeo)
-    setCards((cur) => (cur.some((c) => !playlist.has(c.photo.id)) ? cur.filter((c) => playlist.has(c.photo.id)) : cur));
+    setCards((cur) => {
+      const gone = cur.filter((c) => !playlist.has(c.photo.id));
+      if (!gone.length) return cur;
+      for (const c of gone) bodies.current.delete(c.key);
+      return cur.filter((c) => playlist.has(c.photo.id));
+    });
   }, [version, playlist]);
 
   useEffect(() => {
@@ -516,29 +671,34 @@ function Fall({ playlist, settings, version, paused, skipTick }: ModeProps) {
   }, [skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className={paused ? `${s.fall} ${s.fallPaused}` : s.fall}>
+    <div className={s.fall} onDoubleClick={(e) => e.stopPropagation()}>
       {cards.map((c) => {
         const L = LAYERS[c.layer];
         return (
           <div
             key={c.key}
+            ref={(el) => {
+              if (el) {
+                els.current.set(c.key, el);
+                const b = bodies.current.get(c.key);
+                if (b && !el.style.transform) el.style.transform = `translate(${b.x}px, ${b.y}px) rotate(${b.rot}deg)`;
+              } else els.current.delete(c.key);
+            }}
             className={`${s.card} ${c.layer === 2 ? s.cardFront : c.layer === 0 ? s.cardBack : ""}`}
-            onAnimationEnd={() => setCards((cur) => cur.filter((x) => x.key !== c.key))}
+            onPointerDown={onDown(c.key)}
+            onPointerMove={onMove(c.key)}
+            onPointerUp={onUp(c.key)}
+            onPointerCancel={onUp(c.key)}
             style={
               {
-                "--x0": c.x0,
-                "--x1": c.x1,
-                "--r0": `${c.r0}deg`,
-                "--r1": `${c.r1}deg`,
                 "--w": `${c.w}vmin`,
-                "--dur": `${c.dur}s`,
                 zIndex: L.z,
                 filter: `brightness(${L.light})${L.blur ? ` blur(${L.blur}px)` : ""}`,
               } as React.CSSProperties
             }
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={c.photo.url} alt={c.photo.name} />
+            <img src={c.photo.url} alt={c.photo.name} draggable={false} />
             {settings.names && c.photo.name ? <span>{c.photo.name}</span> : <span>&nbsp;</span>}
           </div>
         );
