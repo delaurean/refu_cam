@@ -717,9 +717,8 @@ function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: Mode
 }
 
 // ======================= Vuelo =======================
-// Las fotos vienen desde el fondo hacia la cámara, repartidas por la pantalla, con desenfoque de
-// profundidad (como una cámara de cine): las lejanas y las que ya pasan cerca, borrosas; las de la
-// distancia de enfoque, nítidas. De vez en cuando pasa el logo del evento.
+// Las fotos vienen desde el fondo hacia la cámara, repartidas por la pantalla. Se ven nítidas;
+// solo las del fondo del todo, un poco desenfocadas. De vez en cuando pasa el logo del evento.
 
 const FLY = {
   far: 4200, // donde aparecen
@@ -729,8 +728,8 @@ const FLY = {
   travel: 13, // segundos de recorrido a ×1
   inFlight: 22, // fotos a la vez
   logoEvery: 10, // cada cuántas fotos pasa el logo
-  blurFar: 5, // desenfoque máximo (px de pantalla) de las del fondo
-  blurNear: 16, // y de las que pasan junto a la cámara
+  blurFrom: 2900, // solo las que están más lejos que esto se desenfocan
+  blurFar: 4, // desenfoque máximo (px de pantalla) de las del fondo del todo
 };
 
 type Flyer = { key: number; kind: "photo" | "logo"; photo?: Photo; w: number; h: number; fresh: boolean };
@@ -851,13 +850,13 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
         el.style.opacity = String(Math.max(0, Math.min(fadeIn, fadeOut)));
         el.style.transform = `translate(${tx}px, ${ty}px) scale(${sc})`;
         el.style.zIndex = String(Math.round(10000 - b.z));
-        // desenfoque de profundidad (en píxeles de pantalla; el filtro va antes de la escala)
-        const behind = b.z > FLY.focus;
-        const away = behind ? (b.z - FLY.focus) / (FLY.far - FLY.focus) : (FLY.focus - b.z) / (FLY.focus - FLY.near);
-        const screenBlur = Math.round(Math.min(1, away) * (behind ? FLY.blurFar : FLY.blurNear) * 2) / 2;
+        // (el filtro va antes de la escala: se divide para que el desenfoque se vea igual en pantalla)
+        // casi todo nítido: solo las del fondo del todo se desenfocan (y se oscurecen) un poco
+        const away = Math.max(0, (b.z - FLY.blurFrom) / (FLY.far - FLY.blurFrom));
+        const screenBlur = Math.round(away * FLY.blurFar * 2) / 2;
         if (screenBlur !== b.blur) {
           b.blur = screenBlur;
-          const dim = behind ? 1 - away * 0.3 : 1;
+          const dim = 1 - away * 0.25;
           el.style.filter = `blur(${(screenBlur / sc / u).toFixed(2)}px) brightness(${dim.toFixed(2)})`;
         }
       }
