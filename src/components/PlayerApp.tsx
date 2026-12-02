@@ -733,7 +733,24 @@ const FLY = {
 };
 
 type Flyer = { key: number; kind: "photo" | "logo"; photo?: Photo; w: number; h: number; fresh: boolean };
-type FlyBody = { x: number; y: number; z: number; w: number; h: number; blur: number; fresh: boolean };
+type FlyBody = {
+  x: number; // posición en el mundo (esquina de arriba a la izquierda)
+  y: number;
+  z: number; // distancia a la cámara
+  w: number;
+  h: number;
+  blur: number;
+  fresh: boolean;
+  // coger y lanzar (como en Cayendo)
+  state: "fly" | "held" | "thrown";
+  vx: number; // velocidad lateral en unidades del mundo por segundo
+  vy: number;
+  rot: number;
+  vrot: number;
+  grab: { lastX: number; lastY: number; lastT: number; svx: number; svy: number };
+};
+const newGrab = () => ({ lastX: 0, lastY: 0, lastT: 0, svx: 0, svy: 0 });
+const FLY_THROW = 450; // px/s en pantalla: soltarla más rápido que esto = lanzarla
 
 function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl }: ModeProps & { logoUrl: string | null }) {
   const [flyers, setFlyers] = useState<Flyer[]>([]);
@@ -763,7 +780,21 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
         if (lu && sinceLogo.current >= FLY.logoEvery && z === FLY.far) {
           sinceLogo.current = 0;
           if (!(await preload(lu))) return;
-          bodies.current.set(key, { x: (Math.random() - 0.5) * 120, y: (Math.random() - 0.5) * 80, z, w: 760, h: 0, blur: -1, fresh: true });
+          bodies.current.set(key, {
+            x: -380 + (Math.random() - 0.5) * 120,
+            y: -120 + (Math.random() - 0.5) * 80,
+            z,
+            w: 760,
+            h: 240,
+            blur: -1,
+            fresh: true,
+            state: "fly",
+            vx: 0,
+            vy: 0,
+            rot: 0,
+            vrot: 0,
+            grab: newGrab(),
+          });
           setFlyers((cur) => [...cur, { key, kind: "logo", w: 760, h: 0, fresh: true }]);
           return;
         }
@@ -788,7 +819,21 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
             y = (Math.random() * 2 - 1) * halfH * 2.1;
           } while (Math.abs(x) < halfW * 0.45 && Math.abs(y) < halfH * 0.5);
         }
-        bodies.current.set(key, { x: x - w / 2, y: y - h / 2, z, w, h, blur: -1, fresh });
+        bodies.current.set(key, {
+          x: x - w / 2,
+          y: y - h / 2,
+          z,
+          w,
+          h,
+          blur: -1,
+          fresh,
+          state: "fly",
+          vx: 0,
+          vy: 0,
+          rot: 0,
+          vrot: 0,
+          grab: newGrab(),
+        });
         setFlyers((cur) => [...cur, { key, kind: "photo", photo: p, w, h, fresh }]);
       } finally {
         busy.current = false;
@@ -833,23 +878,40 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
         }
       }
       for (const [key, b] of bodies.current) {
-        if (!pz) b.z -= v * dt;
-        if (b.z <= FLY.near) {
+        // la que tienes cogida se queda a su distancia; las lanzadas siguen aunque esté en pausa
+        if (b.state === "fly" && !pz) b.z -= v * dt;
+        if (b.state === "thrown") {
+          b.z -= v * dt;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.vx *= 1 - 0.3 * dt;
+          b.vy *= 1 - 0.3 * dt;
+          b.rot += b.vrot * dt;
+        } else if (b.state === "fly" && !pz && b.rot !== 0) {
+          b.rot *= 1 - Math.min(1, dt * 2); // vuelve a ponerse recta poco a poco
+        }
+        const el = els.current.get(key);
+        const sc = FLY.lens / b.z;
+        const tx = W / 2 + b.x * u * sc;
+        const ty = H / 2 + b.y * u * sc;
+        const sw = b.w * u * sc;
+        const sh = b.h * u * sc;
+        const outside = tx > W + 80 || ty > H + 80 || tx + sw < -80 || ty + sh < -80;
+        if (b.state !== "held" && (b.z <= FLY.near || (b.state === "thrown" && outside))) {
           bodies.current.delete(key);
           setFlyers((cur) => cur.filter((f) => f.key !== key));
           continue;
         }
-        const el = els.current.get(key);
         if (!el) continue;
-        const sc = FLY.lens / b.z;
-        const tx = W / 2 + b.x * u * sc;
-        const ty = H / 2 + b.y * u * sc;
         // aparece poco a poco en el fondo y se desvanece al pasar junto a la cámara
         const fadeIn = Math.min(1, (FLY.far - b.z) / (FLY.far * 0.2));
         const fadeOut = Math.min(1, (b.z - FLY.near) / 500);
-        el.style.opacity = String(Math.max(0, Math.min(fadeIn, fadeOut)));
-        el.style.transform = `translate(${tx}px, ${ty}px) scale(${sc})`;
-        el.style.zIndex = String(Math.round(10000 - b.z));
+        el.style.opacity = b.state === "held" ? "1" : String(Math.max(0, Math.min(fadeIn, fadeOut)));
+        const lw = (b.w * u) / 2;
+        const lh = (b.h * u) / 2;
+        const turn = b.rot ? ` translate(${lw}px, ${lh}px) rotate(${b.rot}deg) translate(${-lw}px, ${-lh}px)` : "";
+        el.style.transform = `translate(${tx}px, ${ty}px) scale(${sc * (b.state === "held" ? 1.05 : 1)})${turn}`;
+        el.style.zIndex = b.state === "fly" ? String(Math.round(10000 - b.z)) : "20000";
         // (el filtro va antes de la escala: se divide para que el desenfoque se vea igual en pantalla)
         // casi todo nítido: solo las del fondo del todo se desenfocan (y se oscurecen) un poco
         const away = Math.max(0, (b.z - FLY.blurFrom) / (FLY.far - FLY.blurFrom));
@@ -879,9 +941,58 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
     if (skipTick) spawn();
   }, [skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---------- coger y lanzar ----------
+  const onDown = (key: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = bodies.current.get(key);
+    if (!b) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    b.state = "held";
+    b.grab = { lastX: e.clientX, lastY: e.clientY, lastT: e.timeStamp, svx: 0, svy: 0 };
+    e.currentTarget.classList.add(s.flyHeld);
+    e.currentTarget.style.filter = "none";
+    b.blur = -1;
+  };
+  const onMove = (key: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = bodies.current.get(key);
+    if (!b || b.state !== "held") return;
+    const g = b.grab;
+    const dt = Math.max(1, e.timeStamp - g.lastT) / 1000;
+    const dx = e.clientX - g.lastX;
+    const dy = e.clientY - g.lastY;
+    g.svx = g.svx * 0.6 + (dx / dt) * 0.4;
+    g.svy = g.svy * 0.6 + (dy / dt) * 0.4;
+    g.lastX = e.clientX;
+    g.lastY = e.clientY;
+    g.lastT = e.timeStamp;
+    // de píxeles de pantalla a unidades del mundo a la distancia de la foto
+    const k = (window.innerHeight / 1000) * (FLY.lens / b.z);
+    b.x += dx / k;
+    b.y += dy / k;
+    b.rot += (Math.max(-25, Math.min(25, g.svx * 0.02)) - b.rot) * 0.2; // se inclina hacia donde la mueves
+  };
+  const onUp = (key: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    const b = bodies.current.get(key);
+    if (!b || b.state !== "held") return;
+    const g = b.grab;
+    const still = e.timeStamp - g.lastT > 90; // si se quedó quieta antes de soltar, no hay impulso
+    const vx = still ? 0 : g.svx;
+    const vy = still ? 0 : g.svy;
+    const k = (window.innerHeight / 1000) * (FLY.lens / b.z);
+    if (Math.hypot(vx, vy) > FLY_THROW) {
+      b.state = "thrown";
+      b.vx = (vx / k) * 1.6;
+      b.vy = (vy / k) * 1.6;
+      b.vrot = vx * 0.35;
+    } else b.state = "fly";
+    e.currentTarget.classList.remove(s.flyHeld);
+  };
+
   const u = typeof window === "undefined" ? 1 : window.innerHeight / 1000;
   return (
-    <div className={s.fly}>
+    <div className={s.fly} onDoubleClick={(e) => e.stopPropagation()}>
       {flyers.map((f) => (
         <div
           key={f.key}
@@ -893,6 +1004,10 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
           }}
           className={f.kind === "logo" ? s.flyLogo : s.flyCard}
           style={{ width: f.w * u, height: f.kind === "logo" ? undefined : f.h * u }}
+          onPointerDown={f.kind === "photo" ? onDown(f.key) : undefined}
+          onPointerMove={f.kind === "photo" ? onMove(f.key) : undefined}
+          onPointerUp={f.kind === "photo" ? onUp(f.key) : undefined}
+          onPointerCancel={f.kind === "photo" ? onUp(f.key) : undefined}
         >
           {f.kind === "logo" && logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element

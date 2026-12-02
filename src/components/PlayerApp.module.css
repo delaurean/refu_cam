@@ -235,6 +235,11 @@
   pointer-events: none;
 }
 .flyCard {
+  pointer-events: auto; /* se pueden coger y lanzar */
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
   border-radius: 1.4vmin;
   background: #111;
   box-shadow: 0 2vmin 6vmin rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -261,4 +266,11 @@
   font-weight: 600;
   color: rgba(255, 255, 255, 0.75);
   white-space: nowrap;
+}
+.flyCard.flyHeld {
+  cursor: grabbing;
+  box-shadow: 0 4vmin 10vmin rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+.idle .flyCard {
+  cursor: none;
 }
