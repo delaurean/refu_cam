@@ -52,6 +52,7 @@ button.danger {
 }
 
 input[type="text"],
+input[type="email"],
 input[type="search"] {
   font: inherit;
   color: var(--text);
@@ -62,6 +63,7 @@ input[type="search"] {
   outline: none;
 }
 input[type="text"]:focus,
+input[type="email"]:focus,
 input[type="search"]:focus {
   border-color: var(--accent);
 }

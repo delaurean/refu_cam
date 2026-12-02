@@ -155,10 +155,21 @@
   font-weight: 700;
 }
 .shutterRow {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: center;
-  gap: 36px;
+  gap: 22px;
+}
+.sideLeft,
+.sideRight {
+  display: flex;
+  gap: 12px;
+}
+.sideLeft {
+  justify-content: flex-end;
+}
+.sideRight {
+  justify-content: flex-start;
 }
 .shutter {
   width: 76px;
@@ -177,6 +188,8 @@
   width: 52px;
   height: 52px;
   padding: 0;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
   font-size: 17px;
   font-weight: 700;
@@ -206,4 +219,20 @@
   color: var(--danger);
   text-align: center;
   font-size: 14px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  text-align: center;
+}
+.hint strong {
+  color: var(--text);
 }

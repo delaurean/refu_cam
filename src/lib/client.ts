@@ -1,6 +1,6 @@
 "use client";
-import type { EventConfig, LogoSettings, Photo, PlayerSettings, PublicEvent, Status } from "./types";
-import { EVENT_RE } from "./types";
+import type { Contact, EventConfig, LogoSettings, Photo, PlayerSettings, PublicEvent, Status } from "./types";
+import { EVENT_RE, RESERVED_SLUGS } from "./types";
 
 /** Error de una petición con su código HTTP y el mensaje del servidor. */
 export class HttpError extends Error {
@@ -22,6 +22,24 @@ export function readEvent(): string | null {
   return e && EVENT_RE.test(e) ? e : null;
 }
 
+/** Evento de la web del invitado: ?e=<id> o la dirección corta /<nombre>. */
+export function readGuestEvent(): string | null {
+  const fromQuery = readEvent();
+  if (fromQuery) return fromQuery;
+  const first = decodeURIComponent(window.location.pathname.split("/")[1] ?? "").toLowerCase();
+  return first && EVENT_RE.test(first) && !RESERVED_SLUGS.includes(first) ? first : null;
+}
+
+/** Identificador al azar de este móvil u ordenador (para el límite de fotos por dispositivo). */
+export function deviceId(): string {
+  let id = read<string>("rc:device", "");
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 18);
+    write("rc:device", id);
+  }
+  return id;
+}
+
 export const fetchEvent = <T extends PublicEvent = PublicEvent>(id: string) =>
   fetch(`/api/events/${id}`, { cache: "no-store" })
     .then((r) => json<{ event: T }>(r))
@@ -32,19 +50,41 @@ export type PhotoList = {
   items: Photo[];
 };
 
-export async function fetchPhotos(event: string, opts: { key?: string; timeout?: number; player?: boolean; all?: boolean } = {}): Promise<PhotoList> {
+export type PhotoPoll =
+  | ({ unchanged?: false; ver: number } & PhotoList & { offline: boolean })
+  | { unchanged: true; ver: number; offline: boolean };
+
+/**
+ * Pide la lista de fotos. Con `ver` (la versión que ya se tiene) el servidor responde
+ * { unchanged: true } si no hubo cambios, sin mandar la lista otra vez.
+ */
+export async function pollPhotos(
+  event: string,
+  opts: { key?: string; timeout?: number; player?: boolean; all?: boolean; ver?: number | null } = {},
+): Promise<PhotoPoll> {
   const q = new URLSearchParams({ event });
   if (opts.key) q.set("k", opts.key);
-  if (opts.player) q.set("src", "player");
-  if (opts.all) q.set("all", "1"); // solo el admin: incluye las ocultas // el Service Worker solo guarda esta lista para ir sin wifi
+  if (opts.player) q.set("src", "player"); // el Service Worker solo guarda esta lista para ir sin wifi
+  if (opts.all) q.set("all", "1"); // solo el admin: incluye las ocultas
+  if (opts.ver !== null && opts.ver !== undefined) q.set("v", String(opts.ver));
   const res = await fetch(`/api/photos?${q}`, { cache: "no-store", signal: AbortSignal.timeout(opts.timeout ?? 8000) });
   // respuesta servida por el Service Worker desde caché = sin conexión
-  if (res.headers.get("X-RC-Offline")) {
-    const data = await json<PhotoList>(res);
-    throw Object.assign(new Error("offline"), { cached: data });
-  }
-  return json<PhotoList>(res);
+  const offline = !!res.headers.get("X-RC-Offline");
+  const data = await json<PhotoPoll>(res);
+  return { ...data, offline } as PhotoPoll;
 }
+
+/** La lista completa (álbum). */
+export async function fetchPhotos(event: string, opts: { key?: string; timeout?: number } = {}): Promise<PhotoList> {
+  const r = await pollPhotos(event, opts);
+  if (r.unchanged) throw new Error("respuesta inesperada");
+  return r;
+}
+
+export const fetchContacts = (event: string) =>
+  fetch(`/api/events/${event}/contacts`, { cache: "no-store" })
+    .then((r) => json<{ contacts: Contact[] }>(r))
+    .then((d) => d.contacts);
 
 // ---------- Admin ----------
 

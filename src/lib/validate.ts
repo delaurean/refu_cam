@@ -4,6 +4,8 @@ import {
   DEFAULT_PLAYER,
   EVENT_RE,
   FILTERS,
+  RESERVED_SLUGS,
+  SLUG_RE,
   type EventConfig,
   type FilterId,
   type LogoPos,
@@ -36,7 +38,7 @@ export function cleanFilters(v: unknown): FilterId[] {
   return list.length ? list : [...DEFAULT_FILTERS];
 }
 
-const MODES: PlayerMode[] = ["single", "mosaic", "fall"];
+const MODES: PlayerMode[] = ["single", "mosaic", "fall", "fly"];
 const POSITIONS: LogoPos[] = ["br", "bl", "tr", "tl", "bc"];
 
 export function cleanPlayer(v: unknown, base: PlayerSettings = DEFAULT_PLAYER): PlayerSettings {
@@ -47,6 +49,7 @@ export function cleanPlayer(v: unknown, base: PlayerSettings = DEFAULT_PLAYER): 
     names: typeof o.names === "boolean" ? o.names : base.names,
     newFirst: typeof o.newFirst === "boolean" ? o.newFirst : base.newFirst,
     fallSpeed: Math.round(clamp(o.fallSpeed, 0.25, 4, base.fallSpeed ?? 1) * 100) / 100,
+    showLogo: typeof o.showLogo === "boolean" ? o.showLogo : (base.showLogo ?? true),
   };
 }
 
@@ -81,7 +84,21 @@ export function normalizeEvent(e: EventConfig): EventConfig {
     filters: cleanFilters(e.filters),
     logo: { ...DEFAULT_LOGO, ...e.logo },
     player: cleanPlayer(e.player),
+    slug: e.slug ?? null,
   };
+}
+
+/** Dirección corta válida (en minúsculas, sin acentos) o null. */
+export function cleanSlug(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = slugify(v).slice(0, 40).replace(/-+$/g, "");
+  return SLUG_RE.test(s) && !RESERVED_SLUGS.includes(s) ? s : null;
+}
+
+export function cleanEmail(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const e = v.trim().toLowerCase().slice(0, 120);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : "";
 }
 
 export function slugify(name: string): string {

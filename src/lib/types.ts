@@ -3,7 +3,7 @@
 export type FilterId = "sol" | "invertir" | "cine" | "natural";
 export type RatioId = "orig" | "4:3" | "16:9" | "9:16" | "1:1";
 export type Status = "visible" | "hidden";
-export type PlayerMode = "single" | "mosaic" | "fall";
+export type PlayerMode = "single" | "mosaic" | "fall" | "fly";
 export type LogoPos = "br" | "bl" | "tr" | "tl" | "bc";
 
 export const FILTERS: { id: FilterId; label: string }[] = [
@@ -29,8 +29,10 @@ export type PlayerSettings = {
   names: boolean;
   /** las fotos nuevas pasan delante del repaso */
   newFirst: boolean;
-  /** velocidad de caída en el modo Cayendo (1 = normal) */
+  /** velocidad de movimiento en los modos Cayendo y Vuelo (1 = normal) */
   fallSpeed: number;
+  /** en el modo Vuelo, que pase el logo del evento de vez en cuando */
+  showLogo: boolean;
 };
 
 export type LogoSettings = {
@@ -53,6 +55,8 @@ export type EventConfig = {
   player: PlayerSettings;
   /** llave del enlace del álbum para el cliente */
   albumKey: string;
+  /** dirección corta: refu-cam.vercel.app/<slug> */
+  slug: string | null;
 };
 
 /** Lo que ve cualquiera que tenga el enlace del evento (sin la llave del álbum). */
@@ -71,8 +75,21 @@ export type Photo = {
   thumbUrl: string;
 };
 
-export const DEFAULT_PLAYER: PlayerSettings = { mode: "single", seconds: 6, names: true, newFirst: true, fallSpeed: 1 };
+/** Datos para el sorteo: solo los ve el admin, nunca el player ni el álbum. */
+export type Contact = { id: string; name: string; email: string; createdAt: number };
+
+export const DEFAULT_PLAYER: PlayerSettings = {
+  mode: "single",
+  seconds: 6,
+  names: true,
+  newFirst: true,
+  fallSpeed: 1,
+  showLogo: true,
+};
 export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
 export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine"];
 
 export const EVENT_RE = /^[a-z0-9-]{1,48}$/;
+export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+/** Direcciones que ya usa la app: no pueden ser el nombre de un evento. */
+export const RESERVED_SLUGS = ["admin", "api", "player", "album", "prueba-filtros", "_next", "favicon-ico", "sw-js"];

@@ -23,6 +23,8 @@ export interface KV {
   hgetall<T>(key: string): Promise<Record<string, T>>;
   /** suma 1 y devuelve el valor; la clave caduca a los `ttl` segundos de crearse */
   incr(key: string, ttl: number): Promise<number>;
+  /** contador que no caduca (versión de la lista de fotos) */
+  bump(key: string): Promise<number>;
 }
 
 function upstashKV(redis: Redis): KV {
@@ -53,6 +55,7 @@ function upstashKV(redis: Redis): KV {
       if (n === 1) await redis.expire(key, ttl);
       return n;
     },
+    bump: (key) => redis.incr(key),
   };
 }
 
@@ -107,6 +110,7 @@ function tcpKV(url: string): KV {
       if (n === 1) await c.expire(key, ttl);
       return n;
     },
+    bump: async (key) => (await r()).incr(key),
   };
 }
 
@@ -169,6 +173,13 @@ function fileKV(): KV {
         return 1;
       }
       return ++h.n;
+    },
+    async bump(key) {
+      const d = await load();
+      const n = (Number(d.str[key]) || 0) + 1;
+      d.str[key] = n;
+      await save(d);
+      return n;
     },
   };
 }

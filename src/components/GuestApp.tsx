@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { fetchEvent, loadImage, logoSrc, read, readEvent, write } from "@/lib/client";
+import { fetchEvent, loadImage, logoSrc, read, readGuestEvent, write } from "@/lib/client";
 import { centerCrop, DEFAULT_LEVELS, FilterRenderer, measureLevels, type Levels } from "@/lib/filters";
 import { FILTERS, RATIOS, type FilterId, type PublicEvent, type RatioId } from "@/lib/types";
 import { exportPhoto, uploadPhoto } from "@/lib/photo";
@@ -33,8 +33,27 @@ function cameraErrorMessage(e: unknown): string {
   return "No se pudo abrir la cámara.";
 }
 
+const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
+
+/** Iconos pequeños en línea (sin dependencias). */
+const IconGallery = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <circle cx="9" cy="10" r="2" />
+    <path d="m21 16-5-5-9 9" />
+  </svg>
+);
+const IconFlip = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M4 9a8 8 0 0 1 14-3l2 2" />
+    <path d="M20 4v4h-4" />
+    <path d="M20 15a8 8 0 0 1-14 3l-2-2" />
+    <path d="M4 20v-4h4" />
+  </svg>
+);
+
 export default function GuestApp() {
-  const [eventId] = useState(readEvent);
+  const [eventId] = useState(readGuestEvent);
   const [ev, setEv] = useState<PublicEvent | null>(null);
   const [stage, setStage] = useState<Stage>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +66,10 @@ export default function GuestApp() {
   const [count, setCount] = useState(0);
   const [flash, setFlash] = useState(false);
   const [name, setName] = useState(() => read("rc:name", ""));
+  const [email, setEmail] = useState(() => read("rc:email", ""));
+  const [sentWithEmail, setSentWithEmail] = useState(false);
+  const [touch] = useState(isTouch);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
@@ -65,7 +88,7 @@ export default function GuestApp() {
 
   // ---------- Evento ----------
   useEffect(() => {
-    // sin ?e= en la dirección: se abre el evento por defecto (el abierto más reciente)
+    // sin evento en la dirección: se abre el evento por defecto (el abierto más reciente)
     const id: Promise<string | null> = eventId
       ? Promise.resolve(eventId)
       : fetch("/api/events/default", { cache: "no-store" })
@@ -82,6 +105,8 @@ export default function GuestApp() {
       .then((e) => {
         setEv(e);
         setFilter(e.filters[0]);
+        // la dirección queda siempre como /<nombre-del-evento> (también si se entró por / o por ?e=)
+        if (e.slug && window.location.pathname !== `/${e.slug}`) window.history.replaceState(null, "", `/${e.slug}`);
         if (!e.open) {
           setError("Este evento ya no acepta fotos. ¡Gracias por participar!");
           setStage("error");
@@ -225,6 +250,39 @@ export default function GuestApp() {
   }, [stage, filter, pixelSize]);
 
   // ---------- Disparo ----------
+  const applyStill = (cv: HTMLCanvasElement) => {
+    stillRef.current = cv;
+    setStillAspect(cv.width / cv.height);
+    stillLevels.current = measureLevels(cv, cv.width, cv.height, { x: 0, y: 0, w: 1, h: 1 });
+    setError(null);
+    setStage("review");
+  };
+
+  // foto de la galería del móvil o del ordenador: se recorta al formato elegido ("Cámara" = la suya)
+  const pickFile = async (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = "";
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await loadImage(url);
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      const crop = centerCrop(iw, ih, ratio === "orig" ? iw / ih : ratioValue(ratio, iw, ih));
+      const sw = crop.w * iw;
+      const sh = crop.h * ih;
+      const k = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(sw * k);
+      cv.height = Math.round(sh * k);
+      cv.getContext("2d")!.drawImage(img, crop.x * iw, crop.y * ih, sw, sh, 0, 0, cv.width, cv.height);
+      applyStill(cv);
+    } catch {
+      setCamError("No se pudo abrir esa imagen. Prueba con otra (JPG o PNG).");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   const capture = () => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return;
@@ -244,12 +302,9 @@ export default function GuestApp() {
       ctx.scale(-1, 1);
     }
     ctx.drawImage(v, crop.x * vw, crop.y * vh, sw, sh, 0, 0, cv.width, cv.height);
-    stillRef.current = cv;
-    setStillAspect(cv.width / cv.height);
-    stillLevels.current = measureLevels(cv, cv.width, cv.height, { x: 0, y: 0, w: 1, h: 1 });
     setFlash(true);
     setTimeout(() => setFlash(false), 280);
-    setStage("review");
+    applyStill(cv);
   };
 
   const shoot = () => {
@@ -286,9 +341,13 @@ export default function GuestApp() {
       } catch {
         // sin conexión con el servidor: se usa lo que ya teníamos
       }
+      const mail = email.trim();
+      if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) throw new Error("Revisa el email (o déjalo vacío).");
       const out = await exportPhoto(st, filter, stillLevels.current, cur.logo, logoImg.current);
-      await uploadPhoto(ev.id, name.trim(), filter, out);
+      await uploadPhoto(ev.id, { name: name.trim(), email: mail }, filter, out);
       write("rc:name", name.trim());
+      write("rc:email", mail);
+      setSentWithEmail(!!mail);
       setResult((old) => {
         if (old) URL.revokeObjectURL(old);
         return URL.createObjectURL(out.photo);
@@ -332,7 +391,8 @@ export default function GuestApp() {
           <p>Hazte una foto, elige un filtro y saldrá en la pantalla del evento.</p>
           <p className={s.small}>
             Al continuar aceptas que tu foto se muestre en la pantalla del evento y se entregue a los organizadores en el
-            álbum de recuerdo. Si quieres que la retiren, pídeselo a la organización.
+            álbum de recuerdo. Si quieres que la retiren, pídeselo a la organización. Si dejas tu email (es opcional), solo
+            se usa para el sorteo.
           </p>
           <button className="primary" onClick={accept}>
             Acepto · abrir la cámara
@@ -350,6 +410,7 @@ export default function GuestApp() {
           {result && <img className={s.result} src={result} alt="Tu foto" />}
           <h1>¡Foto enviada!</h1>
           <p>Aparecerá en la pantalla en unos segundos.</p>
+          {sentWithEmail && <p className={s.small}>Ya participas en el sorteo. ¡Suerte!</p>}
           <button className="primary" onClick={() => setStage("camera")}>
             Hacer otra
           </button>
@@ -368,10 +429,16 @@ export default function GuestApp() {
           className={s.preview}
           style={fit ? { width: fit.w, height: fit.h } : { visibility: "hidden" }}
         />
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => pickFile(e.target.files?.[0])} />
         {camError && (
           <div className={s.overlay}>
             <p>{camError}</p>
-            <button onClick={startStream}>Reintentar</button>
+            <div className={s.row}>
+              <button onClick={startStream}>Reintentar</button>
+              <button className="primary" onClick={() => fileRef.current?.click()}>
+                Subir de la galería
+              </button>
+            </div>
           </div>
         )}
         {count > 0 && <div className={s.count}>{count}</div>}
@@ -391,19 +458,37 @@ export default function GuestApp() {
 
         {reviewing ? (
           <>
-            <input
-              type="text"
-              className={s.name}
-              placeholder="Tu nombre (opcional)"
-              maxLength={40}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={stage === "sending"}
-            />
+            <div className={s.form}>
+              <input
+                type="text"
+                className={s.name}
+                placeholder="Tu nombre"
+                autoComplete="name"
+                maxLength={40}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={stage === "sending"}
+              />
+              <input
+                type="email"
+                className={s.name}
+                placeholder="Tu email"
+                autoComplete="email"
+                inputMode="email"
+                maxLength={120}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={stage === "sending"}
+              />
+              <p className={s.hint}>
+                Los dos son <strong>opcionales</strong>. Si dejas tu email participas en el sorteo; solo lo verá la
+                organización.
+              </p>
+            </div>
             {error && <p className={s.error}>{error}</p>}
             <div className={s.row}>
               <button onClick={() => setStage("camera")} disabled={stage === "sending"}>
-                Repetir
+                Otra
               </button>
               <button className="primary" onClick={send} disabled={stage === "sending"}>
                 {stage === "sending" ? "Enviando…" : "Enviar a la pantalla"}
@@ -420,24 +505,33 @@ export default function GuestApp() {
               ))}
             </div>
             <div className={s.shutterRow}>
-              <button
-                className={timer ? s.sideOn : s.side}
-                onClick={() => setTimer((t) => !t)}
-                aria-label="Temporizador de 3 segundos"
-                title="Temporizador de 3 segundos"
-              >
-                3s
-              </button>
+              <div className={s.sideLeft}>
+                <button className={s.side} onClick={() => fileRef.current?.click()} aria-label="Subir una foto de la galería" title="Subir una foto de la galería">
+                  <IconGallery />
+                </button>
+                <button
+                  className={timer ? s.sideOn : s.side}
+                  onClick={() => setTimer((t) => !t)}
+                  aria-label="Temporizador de 3 segundos"
+                  title="Temporizador de 3 segundos"
+                >
+                  3s
+                </button>
+              </div>
               <button className={s.shutter} onClick={shoot} disabled={!!camError || count > 0} aria-label="Hacer foto" />
-              <button
-                className={s.side}
-                onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}
-                disabled={!canFlip}
-                aria-label="Cambiar de cámara"
-                title="Cambiar de cámara"
-              >
-                ⟲
-              </button>
+              <div className={s.sideRight}>
+                {/* cambiar de cámara solo en móviles y tabletas: en el ordenador no hace nada */}
+                {touch && canFlip && (
+                  <button
+                    className={s.side}
+                    onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}
+                    aria-label="Cambiar de cámara"
+                    title="Cambiar de cámara"
+                  >
+                    <IconFlip />
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { connection } from "next/server";
 import { isAdmin, unauthorized } from "@/lib/auth";
-import { getEvent, listEvents, listPhotos, saveEvent } from "@/lib/db";
+import { ensureSlug, getEvent, listEvents, listPhotos, saveEvent } from "@/lib/db";
 import { errorResponse } from "@/lib/store";
 import { DEFAULT_FILTERS, DEFAULT_LOGO, DEFAULT_PLAYER, type EventConfig } from "@/lib/types";
 import { cleanName, randomKey, slugify } from "@/lib/validate";
@@ -43,9 +43,10 @@ export async function POST(req: NextRequest) {
       logo: { ...DEFAULT_LOGO },
       player: { ...DEFAULT_PLAYER },
       albumKey: randomKey(12),
+      slug: null,
     };
     await saveEvent(ev);
-    return Response.json({ event: ev }, { status: 201 });
+    return Response.json({ event: await ensureSlug(ev) }, { status: 201 });
   } catch (e) {
     return errorResponse(e);
   }

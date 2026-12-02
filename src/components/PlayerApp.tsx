@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchPhotos, readEvent, type PhotoList } from "@/lib/client";
-import { DEFAULT_PLAYER, type Photo, type PlayerSettings } from "@/lib/types";
+import { logoSrc, pollPhotos, readEvent, type PhotoList } from "@/lib/client";
+import { DEFAULT_PLAYER, type LogoSettings, type Photo, type PlayerSettings } from "@/lib/types";
 import s from "./PlayerApp.module.css";
 
 const POLL_MS = 4000;
@@ -91,6 +91,7 @@ export default function PlayerApp() {
   const [eventId] = useState(readEvent);
   const [settings, setSettings] = useState<PlayerSettings>(DEFAULT_PLAYER);
   const [name, setName] = useState("");
+  const [logo, setLogo] = useState<LogoSettings | null>(null);
   const [items, setItems] = useState<Photo[]>([]);
   const [hud, setHud] = useState<Hud>({ online: true, count: 0, paused: false });
   const [showHud, setShowHud] = useState(false);
@@ -132,6 +133,7 @@ export default function PlayerApp() {
     const apply = (d: PhotoList, online: boolean) => {
       setSettings((cur) => (JSON.stringify(cur) === JSON.stringify(d.event.player) ? cur : d.event.player));
       setName(d.event.name);
+      setLogo((cur) => (cur?.url === d.event.logo.url ? cur : d.event.logo));
       const sig = d.items.map((p) => p.id).join(",");
       if (sig !== signature) {
         signature = sig;
@@ -147,14 +149,19 @@ export default function PlayerApp() {
         warm(p.url);
       }
     };
+    // solo se descarga la lista entera cuando cambió algo (versión); si no, unos pocos bytes
+    let ver: number | null = null;
     const tick = async () => {
       try {
-        apply(await fetchPhotos(eventId, { player: true }), true);
+        const r = await pollPhotos(eventId, { player: true, ver });
+        if (r.unchanged) setHud((h) => (h.online === !r.offline ? h : { ...h, online: !r.offline }));
+        else {
+          if (!r.offline) ver = r.ver;
+          apply(r, !r.offline);
+        }
         setError(null);
       } catch (e) {
-        const cached = (e as { cached?: PhotoList }).cached;
-        if (cached) apply(cached, false);
-        else setHud((h) => ({ ...h, online: false }));
+        setHud((h) => ({ ...h, online: false }));
         if ((e as { status?: number }).status === 404) setError("Este evento no existe.");
       }
       if (!stop) timer = setTimeout(tick, POLL_MS);
@@ -177,7 +184,7 @@ export default function PlayerApp() {
         setHud((h) => ({ ...h, paused: !h.paused }));
       } else if (e.key === "n" || e.key === "N") setSkipTick((t) => t + 1);
       else if (e.key === "h" || e.key === "H") setShowHud((v) => !v);
-      else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && speedRef.current.mode === "fall") {
+      else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && (speedRef.current.mode === "fall" || speedRef.current.mode === "fly")) {
         e.preventDefault();
         const { fallSpeed: cur, base } = speedRef.current;
         const next = Math.round(Math.min(6, Math.max(0.2, cur * (e.key === "ArrowRight" ? 1.25 : 0.8))) * 100) / 100;
@@ -229,6 +236,8 @@ export default function PlayerApp() {
         <Mosaic {...common} />
       ) : settings.mode === "fall" ? (
         <Fall {...common} />
+      ) : settings.mode === "fly" ? (
+        <Fly {...common} logoUrl={settings.showLogo && logo && eventId ? logoSrc(eventId, logo) : null} />
       ) : (
         <Single {...common} />
       )}
@@ -238,9 +247,9 @@ export default function PlayerApp() {
       {showHud && (
         <div className={s.hud}>
           <strong>{name}</strong>
-          <span>{hud.count} fotos visibles · modo {settings.mode === "single" ? "una a una" : settings.mode === "mosaic" ? "mosaico" : "cayendo"} · {settings.seconds} s</span>
+          <span>{hud.count} fotos visibles · modo {{ single: "una a una", mosaic: "mosaico", fall: "cayendo", fly: "vuelo" }[settings.mode]} · {settings.mode === "fly" ? `velocidad ×${fallSpeed}` : `${settings.seconds} s`}</span>
           <span>{hud.online ? "conectado" : "sin conexión"}{hud.paused ? " · PAUSA" : ""}</span>
-          <span className={s.keys}>F pantalla completa · Espacio pausa · N siguiente · ← → velocidad de caída · H ocultar</span>
+          <span className={s.keys}>F pantalla completa · Espacio pausa · N siguiente · ← → velocidad (Cayendo y Vuelo) · H ocultar</span>
         </div>
       )}
     </main>
@@ -703,6 +712,201 @@ function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: Mode
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// ======================= Vuelo =======================
+// Las fotos vienen desde el fondo hacia la cámara, repartidas por la pantalla, con desenfoque de
+// profundidad (como una cámara de cine): las lejanas y las que ya pasan cerca, borrosas; las de la
+// distancia de enfoque, nítidas. De vez en cuando pasa el logo del evento.
+
+const FLY = {
+  far: 4200, // donde aparecen
+  near: 220, // donde desaparecen (ya pasaron la cámara)
+  focus: 1300, // distancia nítida: ahí una foto se ve a su tamaño real
+  lens: 1100, // escala = lens / distancia
+  travel: 13, // segundos de recorrido a ×1
+  inFlight: 22, // fotos a la vez
+  logoEvery: 10, // cada cuántas fotos pasa el logo
+  blurFar: 5, // desenfoque máximo (px de pantalla) de las del fondo
+  blurNear: 16, // y de las que pasan junto a la cámara
+};
+
+type Flyer = { key: number; kind: "photo" | "logo"; photo?: Photo; w: number; h: number; fresh: boolean };
+type FlyBody = { x: number; y: number; z: number; w: number; h: number; blur: number; fresh: boolean };
+
+function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl }: ModeProps & { logoUrl: string | null }) {
+  const [flyers, setFlyers] = useState<Flyer[]>([]);
+  const bodies = useRef(new Map<number, FlyBody>());
+  const els = useRef(new Map<number, HTMLDivElement>());
+  const keyRef = useRef(0);
+  const busy = useRef(false);
+  const sinceLogo = useRef(0);
+  const live = useRef({ settings, paused, fallSpeed, logoUrl });
+  useEffect(() => {
+    live.current = { settings, paused, fallSpeed, logoUrl };
+  });
+
+  /** Lanza una foto (o el logo) desde el fondo; `z` permite empezar ya a medio camino. */
+  const spawn = useCallback(
+    async (z = FLY.far) => {
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        const { settings: st, logoUrl: lu } = live.current;
+        const key = ++keyRef.current;
+        // medio ancho de la pantalla, en unidades del mundo, a la distancia de enfoque
+        const H = window.innerHeight;
+        const W = window.innerWidth;
+        const halfW = ((W / 2) * 1000) / H;
+        const halfH = 500;
+        if (lu && sinceLogo.current >= FLY.logoEvery && z === FLY.far) {
+          sinceLogo.current = 0;
+          if (!(await preload(lu))) return;
+          bodies.current.set(key, { x: (Math.random() - 0.5) * 120, y: (Math.random() - 0.5) * 80, z, w: 760, h: 0, blur: -1, fresh: true });
+          setFlyers((cur) => [...cur, { key, kind: "logo", w: 760, h: 0, fresh: true }]);
+          return;
+        }
+        const fresh = st.newFirst && playlist.hasFresh();
+        const p = playlist.next(st.newFirst);
+        if (!p || !(await preload(p.url))) return;
+        sinceLogo.current++;
+        const aspect = Math.min(1.8, Math.max(0.5, p.h / p.w));
+        const w = fresh ? 560 : 300 + Math.random() * 190;
+        const h = w * aspect;
+        let x: number;
+        let y: number;
+        if (fresh) {
+          // las nuevas vienen por el centro, más grandes
+          x = (Math.random() - 0.5) * halfW * 0.5;
+          y = (Math.random() - 0.5) * halfH * 0.4;
+        } else {
+          // repartidas, dejando libre el centro para que no tapen la pantalla al acercarse
+          // (al acercarse se abren hacia los lados y salen de la pantalla antes de llegar a la cámara)
+          do {
+            x = (Math.random() * 2 - 1) * halfW * 2.3;
+            y = (Math.random() * 2 - 1) * halfH * 2.1;
+          } while (Math.abs(x) < halfW * 0.45 && Math.abs(y) < halfH * 0.5);
+        }
+        bodies.current.set(key, { x: x - w / 2, y: y - h / 2, z, w, h, blur: -1, fresh });
+        setFlyers((cur) => [...cur, { key, kind: "photo", photo: p, w, h, fresh }]);
+      } finally {
+        busy.current = false;
+      }
+    },
+    [playlist],
+  );
+
+  // al empezar, la pantalla ya tiene fotos a distintas distancias (no arranca vacía)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      for (let i = 0; i < FLY.inFlight - 3 && !cancelled; i++) {
+        await spawn(FLY.near + 300 + Math.random() * (FLY.far - FLY.near - 300));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [spawn]);
+
+  // movimiento: cada fotograma acerca todas a la cámara y suelta una nueva cuando toca
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      const { paused: pz, fallSpeed: speed } = live.current;
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const u = H / 1000; // píxeles por unidad del mundo
+      const v = ((FLY.far - FLY.near) / FLY.travel) * speed;
+      if (!pz) {
+        acc += dt;
+        const every = FLY.travel / speed / FLY.inFlight;
+        if (acc >= every) {
+          acc = 0;
+          spawn();
+        }
+      }
+      for (const [key, b] of bodies.current) {
+        if (!pz) b.z -= v * dt;
+        if (b.z <= FLY.near) {
+          bodies.current.delete(key);
+          setFlyers((cur) => cur.filter((f) => f.key !== key));
+          continue;
+        }
+        const el = els.current.get(key);
+        if (!el) continue;
+        const sc = FLY.lens / b.z;
+        const tx = W / 2 + b.x * u * sc;
+        const ty = H / 2 + b.y * u * sc;
+        // aparece poco a poco en el fondo y se desvanece al pasar junto a la cámara
+        const fadeIn = Math.min(1, (FLY.far - b.z) / (FLY.far * 0.2));
+        const fadeOut = Math.min(1, (b.z - FLY.near) / 500);
+        el.style.opacity = String(Math.max(0, Math.min(fadeIn, fadeOut)));
+        el.style.transform = `translate(${tx}px, ${ty}px) scale(${sc})`;
+        el.style.zIndex = String(Math.round(10000 - b.z));
+        // desenfoque de profundidad (en píxeles de pantalla; el filtro va antes de la escala)
+        const behind = b.z > FLY.focus;
+        const away = behind ? (b.z - FLY.focus) / (FLY.far - FLY.focus) : (FLY.focus - b.z) / (FLY.focus - FLY.near);
+        const screenBlur = Math.round(Math.min(1, away) * (behind ? FLY.blurFar : FLY.blurNear) * 2) / 2;
+        if (screenBlur !== b.blur) {
+          b.blur = screenBlur;
+          const dim = behind ? 1 - away * 0.3 : 1;
+          el.style.filter = `blur(${(screenBlur / sc / u).toFixed(2)}px) brightness(${dim.toFixed(2)})`;
+        }
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [spawn]);
+
+  // quitar las que se ocultan desde el admin
+  useEffect(() => {
+    setFlyers((cur) => {
+      const gone = cur.filter((f) => f.kind === "photo" && f.photo && !playlist.has(f.photo.id));
+      if (!gone.length) return cur;
+      for (const f of gone) bodies.current.delete(f.key);
+      return cur.filter((f) => !gone.includes(f));
+    });
+  }, [version, playlist]);
+
+  useEffect(() => {
+    if (skipTick) spawn();
+  }, [skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const u = typeof window === "undefined" ? 1 : window.innerHeight / 1000;
+  return (
+    <div className={s.fly}>
+      {flyers.map((f) => (
+        <div
+          key={f.key}
+          ref={(el) => {
+            if (el) {
+              els.current.set(f.key, el);
+              if (!el.style.transform) el.style.opacity = "0";
+            } else els.current.delete(f.key);
+          }}
+          className={f.kind === "logo" ? s.flyLogo : s.flyCard}
+          style={{ width: f.w * u, height: f.kind === "logo" ? undefined : f.h * u }}
+        >
+          {f.kind === "logo" && logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoUrl} alt="" draggable={false} />
+          ) : f.photo ? (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.photo.url} alt={f.photo.name} draggable={false} />
+              {settings.names && f.photo.name && <span className={s.flyName}>{f.photo.name}</span>}
+            </>
+          ) : null}
+        </div>
+      ))}
     </div>
   );
 }

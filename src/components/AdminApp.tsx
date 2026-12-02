@@ -7,7 +7,8 @@ import {
   deleteEvent,
   deletePhoto,
   fetchEvent,
-  fetchPhotos,
+  fetchContacts,
+  pollPhotos,
   HttpError,
   listEvents,
   logoSrc,
@@ -19,7 +20,7 @@ import {
   type AdminEvent,
 } from "@/lib/client";
 import { prepareLogo, type LogoBg } from "@/lib/logo";
-import { FILTERS, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode } from "@/lib/types";
+import { FILTERS, type Contact, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode } from "@/lib/types";
 import { downloadZip } from "@/lib/zip";
 import s from "./AdminApp.module.css";
 
@@ -112,6 +113,7 @@ const editable = (e: EventConfig) => ({
   filters: e.filters,
   logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto },
   player: e.player,
+  slug: (e.slug ?? "").trim(),
 });
 
 type Tab = "all" | "visible" | "hidden";
@@ -138,11 +140,15 @@ function EventAdmin({ id }: { id: string }) {
       .catch((e) => handle(e, setError));
   }, [id]);
 
+  // solo se descarga la lista cuando cambia (versión); si no, la respuesta son unos pocos bytes
+  const ver = useRef<number | null>(null);
   const refresh = useCallback(() => {
-    fetchPhotos(id, { all: true })
+    pollPhotos(id, { all: true, ver: ver.current })
       .then((d) => {
-        setPhotos(d.items);
         setNow(Date.now());
+        if (d.unchanged) return;
+        ver.current = d.ver;
+        setPhotos(d.items);
       })
       .catch((e) => {
         if (e instanceof HttpError && e.status === 401) goLogin();
@@ -229,6 +235,7 @@ function EventAdmin({ id }: { id: string }) {
     return (
       <main className={s.page}>
         <p className={error ? s.error : s.muted}>{error ?? "Cargando…"}</p>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- recarga a propósito: /admin sin ?e= */}
         {error && <a href="/admin">← Volver a los eventos</a>}
       </main>
     );
@@ -239,6 +246,7 @@ function EventAdmin({ id }: { id: string }) {
   return (
     <main className={s.page}>
       <header className={s.top}>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- recarga a propósito: /admin sin ?e= */}
         <a href="/admin" className={s.back}>
           ← Eventos
         </a>
@@ -303,6 +311,7 @@ function EventAdmin({ id }: { id: string }) {
           <PlayerPanel cfg={draft} change={change} />
           <PhotoPanel ev={ev} cfg={draft} change={change} onLogoChange={onLogoChange} setError={setError} />
           <DownloadPanel ev={ev} photos={photos} />
+          <RafflePanel ev={ev} photoCount={photos.length} setError={setError} />
           <DangerPanel ev={ev} cfg={draft} change={change} setError={setError} />
         </aside>
       </div>
@@ -364,7 +373,7 @@ function CopyRow({ label, url }: { label: string; url: string }) {
 
 function LinksPanel({ ev, onNewKey }: { ev: EventConfig; onNewKey: () => void }) {
   const origin = window.location.origin;
-  const guest = `${origin}/?e=${ev.id}`;
+  const guest = ev.slug ? `${origin}/${ev.slug}` : `${origin}/?e=${ev.id}`;
   const player = `${origin}/player?e=${ev.id}`;
   const album = `${origin}/album?e=${ev.id}&k=${ev.albumKey}`;
   const [qr, setQr] = useState<string | null>(null);
@@ -402,6 +411,7 @@ const MODES: { id: PlayerMode; label: string }[] = [
   { id: "single", label: "Una a una" },
   { id: "mosaic", label: "Mosaico" },
   { id: "fall", label: "Cayendo" },
+  { id: "fly", label: "Vuelo" },
 ];
 
 type Change = (patch: Partial<EventConfig>) => void;
@@ -418,17 +428,19 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
           </button>
         ))}
       </div>
-      <label className={s.field}>
-        <span>
-          {cfg.player.mode === "mosaic" ? "Cambio cada" : cfg.player.mode === "fall" ? "Una foto nueva cada" : "Cada foto se ve"}{" "}
-          <strong>{cfg.player.seconds} s</strong>
-        </span>
-        <input type="range" min={1} max={30} step={0.5} value={cfg.player.seconds} onChange={(e) => setPlayer({ seconds: Number(e.target.value) })} />
-      </label>
-      {cfg.player.mode === "fall" && (
+      {cfg.player.mode !== "fly" && (
         <label className={s.field}>
           <span>
-            Velocidad de caída <strong>×{cfg.player.fallSpeed}</strong>
+            {cfg.player.mode === "mosaic" ? "Cambio cada" : cfg.player.mode === "fall" ? "Una foto nueva cada" : "Cada foto se ve"}{" "}
+            <strong>{cfg.player.seconds} s</strong>
+          </span>
+          <input type="range" min={1} max={30} step={0.5} value={cfg.player.seconds} onChange={(e) => setPlayer({ seconds: Number(e.target.value) })} />
+        </label>
+      )}
+      {(cfg.player.mode === "fall" || cfg.player.mode === "fly") && (
+        <label className={s.field}>
+          <span>
+            Velocidad {cfg.player.mode === "fall" ? "de caída" : "del vuelo"} <strong>×{cfg.player.fallSpeed}</strong>
           </span>
           <input
             type="range"
@@ -448,11 +460,17 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         <input type="checkbox" checked={cfg.player.newFirst} onChange={(e) => setPlayer({ newFirst: e.target.checked })} />
         Las fotos nuevas pasan delante
       </label>
+      {cfg.player.mode === "fly" && (
+        <label className={s.check}>
+          <input type="checkbox" checked={cfg.player.showLogo} onChange={(e) => setPlayer({ showLogo: e.target.checked })} />
+          Que pase el logo del evento de vez en cuando
+        </label>
+      )}
       <p className={s.muted}>Al guardar, los cambios llegan al player en unos segundos.</p>
       <p className={s.muted}>
-        Atajos en el player: → más rápido · ← más lento (en Cayendo; vuelve a la velocidad guardada al cambiarla aquí) ·
-        Espacio pausa · N siguiente · F pantalla completa · H info. En Cayendo las fotos se pueden coger con el ratón o el
-        dedo y lanzar hacia un lado.
+        Atajos en el player: → más rápido · ← más lento (en Cayendo y Vuelo; vuelve a la velocidad guardada al cambiarla
+        aquí) · Espacio pausa · N siguiente · F pantalla completa · H info. En Cayendo las fotos se pueden coger con el ratón
+        o el dedo y lanzar hacia un lado.
       </p>
     </div>
   );
@@ -628,6 +646,79 @@ function DownloadPanel({ ev, photos }: { ev: EventConfig; photos: Photo[] }) {
   );
 }
 
+// ---------- Sorteo ----------
+
+function RafflePanel({ ev, photoCount, setError }: { ev: EventConfig; photoCount: number; setError: (m: string) => void }) {
+  const [contacts, setContacts] = useState<Contact[] | null>(null);
+  const [winner, setWinner] = useState<Contact | null>(null);
+  const [open, setOpen] = useState(false);
+
+  // se recarga cuando cambia el número de fotos (llegan nuevas o se borran)
+  useEffect(() => {
+    fetchContacts(ev.id)
+      .then(setContacts)
+      .catch((e) => handle(e, setError));
+  }, [ev.id, photoCount, setError]);
+
+  // una persona = un email, aunque haya enviado varias fotos
+  const people = contacts ? [...new Map(contacts.map((c) => [c.email, c])).values()] : [];
+
+  const draw = () => {
+    if (!people.length) return;
+    const pick = people[crypto.getRandomValues(new Uint32Array(1))[0] % people.length];
+    setWinner(pick);
+  };
+
+  const csv = () => {
+    const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const rows = [["nombre", "email", "fecha"], ...people.map((c) => [c.name, c.email, new Date(c.createdAt).toLocaleString("es")])];
+    const blob = new Blob(["\ufeff" + rows.map((r) => r.map(esc).join(";")).join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `sorteo-${ev.slug ?? ev.id}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+  };
+
+  return (
+    <div className={s.panel}>
+      <h2>Sorteo</h2>
+      <p className={s.muted}>
+        {contacts === null ? "Cargando…" : `${people.length} ${people.length === 1 ? "persona dejó" : "personas dejaron"} su email (de ${contacts.length} fotos con email).`}
+      </p>
+      {winner && (
+        <div className={s.winner}>
+          <span className={s.muted}>Ganador/a</span>
+          <strong>{winner.name || "Sin nombre"}</strong>
+          <span>{winner.email}</span>
+        </div>
+      )}
+      <div className={s.row}>
+        <button className="primary" onClick={draw} disabled={!people.length}>
+          {winner ? "Sortear otra vez" : "Sortear"}
+        </button>
+        <button onClick={csv} disabled={!people.length}>
+          Descargar lista (CSV)
+        </button>
+        <button onClick={() => setOpen((o) => !o)} disabled={!people.length}>
+          {open ? "Ocultar lista" : "Ver lista"}
+        </button>
+      </div>
+      {open && (
+        <ul className={s.contactList}>
+          {people.map((c) => (
+            <li key={c.email}>
+              <span>{c.name || "—"}</span>
+              <span className={s.muted}>{c.email}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className={s.muted}>Los emails solo se ven aquí: no salen en el player ni en el álbum. Si borras una foto, su email sale del sorteo.</p>
+    </div>
+  );
+}
+
 // ---------- Nombre y borrar ----------
 
 function DangerPanel({ ev, cfg, change, setError }: { ev: EventConfig; cfg: EventConfig; change: Change; setError: (m: string) => void }) {
@@ -648,6 +739,20 @@ function DangerPanel({ ev, cfg, change, setError }: { ev: EventConfig; cfg: Even
       <label className={s.field}>
         <span>Nombre</span>
         <input type="text" value={cfg.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} />
+      </label>
+      <label className={s.field}>
+        <span>Dirección para los invitados</span>
+        <div className={s.slugRow}>
+          <span className={s.slugPrefix}>{window.location.host}/</span>
+          <input
+            type="text"
+            value={cfg.slug ?? ""}
+            maxLength={40}
+            placeholder="nombre-del-evento"
+            onChange={(e) => change({ slug: e.target.value.toLowerCase().replace(/\s+/g, "-") })}
+          />
+        </div>
+        <span className={s.muted}>Solo letras, números y guiones. Al cambiarla, el QR también cambia: vuelve a descargarlo.</span>
       </label>
       <button className="danger" onClick={del}>
         Borrar evento y fotos

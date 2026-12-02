@@ -48,7 +48,7 @@ export default function FilterTest() {
     const ls = logoSrc(ev.id, ev.logo);
     const logo = ls ? await loadImage(ls) : null;
     const out = await exportPhoto(cv, filter, levels, ev.logo, logo);
-    await uploadPhoto(ev.id, `Prueba ${filter}`, filter, out);
+    await uploadPhoto(ev.id, { name: `Prueba ${filter}`, email: "" }, filter, out);
     setStatus(`subida ${filter}: ${out.w}x${out.h}, ${Math.round(out.photo.size / 1024)} KB`);
   };
 
