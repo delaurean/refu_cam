@@ -7,7 +7,7 @@ import { FILTERS, RATIOS, type FilterId, type PublicEvent, type RatioId } from "
 import { exportPhoto, uploadPhoto } from "@/lib/photo";
 import s from "./GuestApp.module.css";
 
-type Stage = "loading" | "error" | "consent" | "camera" | "review" | "sending" | "done";
+type Stage = "loading" | "pick" | "error" | "consent" | "camera" | "review" | "sending" | "done";
 
 const MAX_SIDE = 2048; // lado largo de la foto final
 
@@ -88,19 +88,13 @@ export default function GuestApp() {
 
   // ---------- Evento ----------
   useEffect(() => {
-    // sin evento en la dirección: se abre el evento por defecto (el abierto más reciente)
-    const id: Promise<string | null> = eventId
-      ? Promise.resolve(eventId)
-      : fetch("/api/events/default", { cache: "no-store" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => d?.id ?? null)
-          .catch(() => null);
-    id.then((found) => {
-      if (!found) {
-        setError("Abre el enlace o escanea el QR de tu evento para hacerte una foto.");
-        setStage("error");
-        return;
-      }
+    // sin evento en la dirección (la portada): se pregunta el nombre del evento
+    if (!eventId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- estado inicial según la URL
+      setStage("pick");
+      return;
+    }
+    Promise.resolve(eventId).then((found) => {
       return fetchEvent(found)
       .then((e) => {
         setEv(e);
@@ -372,6 +366,8 @@ export default function GuestApp() {
     </header>
   );
 
+  if (stage === "pick") return <EventPicker />;
+
   if (stage === "loading") return <main className={s.center}><p className={s.muted}>Cargando…</p></main>;
 
   if (stage === "error")
@@ -536,6 +532,64 @@ export default function GuestApp() {
           </>
         )}
       </div>
+    </main>
+  );
+}
+
+/** Portada: el invitado escribe el nombre del evento y entra en /<nombre>. */
+function EventPicker() {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const slug = value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!slug) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const ev = await fetchEvent(slug);
+      window.location.href = `/${ev.slug ?? slug}`;
+    } catch (err) {
+      setError(
+        (err as { status?: number })?.status === 404
+          ? "No encontramos ese evento. Revisa el nombre (o escanea el QR del evento)."
+          : "No se pudo comprobar. Revisa la conexión e inténtalo otra vez.",
+      );
+      setBusy(false);
+    }
+  };
+  return (
+    <main className={s.center}>
+      <header className={s.header}>
+        <span className={s.brand}>refu_cam</span>
+      </header>
+      <form className={s.card} onSubmit={submit}>
+        <h1>¿A qué evento vienes?</h1>
+        <p>Escribe el nombre del evento para hacerte una foto.</p>
+        <input
+          type="text"
+          className={s.name}
+          placeholder="Nombre del evento"
+          autoFocus
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={60}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          disabled={busy}
+        />
+        {error && <p className={s.error}>{error}</p>}
+        <button type="submit" className="primary" disabled={!value.trim() || busy}>
+          {busy ? "Buscando…" : "Entrar"}
+        </button>
+      </form>
     </main>
   );
 }
