@@ -251,10 +251,18 @@
   object-fit: cover;
   border-radius: inherit;
 }
+.flyLogo {
+  pointer-events: auto; /* el logo también se puede coger y lanzar */
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .flyLogo img {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: contain;
   filter: drop-shadow(0 0 3vmin rgba(255, 255, 255, 0.25));
 }
 .flyName {
@@ -267,10 +275,14 @@
   color: rgba(255, 255, 255, 0.75);
   white-space: nowrap;
 }
+.flyLogo.flyHeld {
+  cursor: grabbing;
+}
 .flyCard.flyHeld {
   cursor: grabbing;
   box-shadow: 0 4vmin 10vmin rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(255, 255, 255, 0.25);
 }
+.idle .flyLogo,
 .idle .flyCard {
   cursor: none;
 }

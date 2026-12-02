@@ -33,6 +33,8 @@ export type PlayerSettings = {
   fallSpeed: number;
   /** en el modo Vuelo, que pase el logo del evento de vez en cuando */
   showLogo: boolean;
+  /** en el modo Vuelo, el logo pasa una vez cada tantas fotos */
+  logoEvery: number;
 };
 
 export type LogoSettings = {
@@ -85,6 +87,7 @@ export const DEFAULT_PLAYER: PlayerSettings = {
   newFirst: true,
   fallSpeed: 1,
   showLogo: true,
+  logoEvery: 25,
 };
 export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
 export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine"];

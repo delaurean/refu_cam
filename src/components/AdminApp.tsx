@@ -461,10 +461,27 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         Las fotos nuevas pasan delante
       </label>
       {cfg.player.mode === "fly" && (
-        <label className={s.check}>
-          <input type="checkbox" checked={cfg.player.showLogo} onChange={(e) => setPlayer({ showLogo: e.target.checked })} />
-          Que pase el logo del evento de vez en cuando
-        </label>
+        <>
+          <label className={s.check}>
+            <input type="checkbox" checked={cfg.player.showLogo} onChange={(e) => setPlayer({ showLogo: e.target.checked })} />
+            Que pase el logo del evento de vez en cuando
+          </label>
+          {cfg.player.showLogo && (
+            <label className={s.field}>
+              <span>
+                El logo pasa una vez cada <strong>{cfg.player.logoEvery} fotos</strong>
+              </span>
+              <input
+                type="range"
+                min={3}
+                max={100}
+                step={1}
+                value={Math.min(100, cfg.player.logoEvery)}
+                onChange={(e) => setPlayer({ logoEvery: Number(e.target.value) })}
+              />
+            </label>
+          )}
+        </>
       )}
       <p className={s.muted}>Al guardar, los cambios llegan al player en unos segundos.</p>
       <p className={s.muted}>

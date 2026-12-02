@@ -28,6 +28,23 @@ function preload(src: string, timeout = 15000): Promise<boolean> {
   });
 }
 
+/** Tamaño natural de una imagen (para saber la proporción del logo). */
+const sizes = new Map<string, { w: number; h: number }>();
+function imageSize(src: string): Promise<{ w: number; h: number } | null> {
+  const hit = sizes.get(src);
+  if (hit) return Promise.resolve(hit);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = { w: img.naturalWidth || 1, h: img.naturalHeight || 1 };
+      sizes.set(src, size);
+      resolve(size);
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 /**
  * Orden de reproducción: repasa todas las visibles en bucle y, si `newFirst`,
  * las que llegan nuevas pasan delante (en orden de llegada).
@@ -718,7 +735,8 @@ function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: Mode
 
 // ======================= Vuelo =======================
 // Las fotos vienen desde el fondo hacia la cámara, repartidas por la pantalla. Se ven nítidas;
-// solo las del fondo del todo, un poco desenfocadas. De vez en cuando pasa el logo del evento.
+// solo las del fondo del todo, un poco desenfocadas. Cada tantas fotos (ajuste del admin) pasa el
+// logo del evento, volando como una foto más. Fotos y logo se pueden coger y lanzar.
 
 const FLY = {
   far: 4200, // donde aparecen
@@ -727,7 +745,6 @@ const FLY = {
   lens: 1100, // escala = lens / distancia
   travel: 13, // segundos de recorrido a ×1
   inFlight: 22, // fotos a la vez
-  logoEvery: 10, // cada cuántas fotos pasa el logo
   blurFrom: 2900, // solo las que están más lejos que esto se desenfocan
   blurFar: 4, // desenfoque máximo (px de pantalla) de las del fondo del todo
 };
@@ -777,17 +794,33 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
         const W = window.innerWidth;
         const halfW = ((W / 2) * 1000) / H;
         const halfH = 500;
-        if (lu && sinceLogo.current >= FLY.logoEvery && z === FLY.far) {
+        // repartidas, dejando libre el centro para que no tapen la pantalla al acercarse
+        // (al acercarse se abren hacia los lados y salen de la pantalla antes de llegar a la cámara)
+        const spread = () => {
+          let x: number;
+          let y: number;
+          do {
+            x = (Math.random() * 2 - 1) * halfW * 2.3;
+            y = (Math.random() * 2 - 1) * halfH * 2.1;
+          } while (Math.abs(x) < halfW * 0.45 && Math.abs(y) < halfH * 0.5);
+          return { x, y };
+        };
+        // el logo: una vez cada `logoEvery` fotos, y vuela como una foto más (desde cualquier sitio)
+        if (lu && sinceLogo.current >= st.logoEvery && z === FLY.far) {
           sinceLogo.current = 0;
-          if (!(await preload(lu))) return;
+          const size = await imageSize(lu);
+          if (!size) return;
+          const w = 420 + Math.random() * 120;
+          const h = w * Math.min(2, Math.max(0.15, size.h / size.w));
+          const { x, y } = spread();
           bodies.current.set(key, {
-            x: -380 + (Math.random() - 0.5) * 120,
-            y: -120 + (Math.random() - 0.5) * 80,
+            x: x - w / 2,
+            y: y - h / 2,
             z,
-            w: 760,
-            h: 240,
+            w,
+            h,
             blur: -1,
-            fresh: true,
+            fresh: false,
             state: "fly",
             vx: 0,
             vy: 0,
@@ -795,7 +828,7 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
             vrot: 0,
             grab: newGrab(),
           });
-          setFlyers((cur) => [...cur, { key, kind: "logo", w: 760, h: 0, fresh: true }]);
+          setFlyers((cur) => [...cur, { key, kind: "logo", w, h, fresh: false }]);
           return;
         }
         const fresh = st.newFirst && playlist.hasFresh();
@@ -811,14 +844,7 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
           // las nuevas vienen por el centro, más grandes
           x = (Math.random() - 0.5) * halfW * 0.5;
           y = (Math.random() - 0.5) * halfH * 0.4;
-        } else {
-          // repartidas, dejando libre el centro para que no tapen la pantalla al acercarse
-          // (al acercarse se abren hacia los lados y salen de la pantalla antes de llegar a la cámara)
-          do {
-            x = (Math.random() * 2 - 1) * halfW * 2.3;
-            y = (Math.random() * 2 - 1) * halfH * 2.1;
-          } while (Math.abs(x) < halfW * 0.45 && Math.abs(y) < halfH * 0.5);
-        }
+        } else ({ x, y } = spread());
         bodies.current.set(key, {
           x: x - w / 2,
           y: y - h / 2,
@@ -1003,11 +1029,11 @@ function Fly({ playlist, settings, version, paused, skipTick, fallSpeed, logoUrl
             } else els.current.delete(f.key);
           }}
           className={f.kind === "logo" ? s.flyLogo : s.flyCard}
-          style={{ width: f.w * u, height: f.kind === "logo" ? undefined : f.h * u }}
-          onPointerDown={f.kind === "photo" ? onDown(f.key) : undefined}
-          onPointerMove={f.kind === "photo" ? onMove(f.key) : undefined}
-          onPointerUp={f.kind === "photo" ? onUp(f.key) : undefined}
-          onPointerCancel={f.kind === "photo" ? onUp(f.key) : undefined}
+          style={{ width: f.w * u, height: f.h * u }}
+          onPointerDown={onDown(f.key)}
+          onPointerMove={onMove(f.key)}
+          onPointerUp={onUp(f.key)}
+          onPointerCancel={onUp(f.key)}
         >
           {f.kind === "logo" && logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element

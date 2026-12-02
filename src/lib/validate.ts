@@ -50,6 +50,7 @@ export function cleanPlayer(v: unknown, base: PlayerSettings = DEFAULT_PLAYER): 
     newFirst: typeof o.newFirst === "boolean" ? o.newFirst : base.newFirst,
     fallSpeed: Math.round(clamp(o.fallSpeed, 0.25, 4, base.fallSpeed ?? 1) * 100) / 100,
     showLogo: typeof o.showLogo === "boolean" ? o.showLogo : (base.showLogo ?? true),
+    logoEvery: Math.round(clamp(o.logoEvery, 3, 200, base.logoEvery ?? 25)),
   };
 }
 
