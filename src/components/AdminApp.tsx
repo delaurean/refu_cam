@@ -432,9 +432,32 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         <label className={s.field}>
           <span>
             {cfg.player.mode === "mosaic" ? "Cambio cada" : cfg.player.mode === "fall" ? "Una foto nueva cada" : "Cada foto se ve"}{" "}
-            <strong>{cfg.player.seconds} s</strong>
+            <strong>{cfg.player.seconds.toLocaleString("es")} s</strong>
           </span>
-          <input type="range" min={1} max={30} step={0.5} value={cfg.player.seconds} onChange={(e) => setPlayer({ seconds: Number(e.target.value) })} />
+          <div className={s.row}>
+            <input
+              type="range"
+              min={0.1}
+              max={30}
+              step={0.1}
+              value={cfg.player.seconds}
+              onChange={(e) => setPlayer({ seconds: Number(e.target.value) })}
+              style={{ flex: 1 }}
+            />
+            <input
+              type="number"
+              className={s.num}
+              min={0.1}
+              max={30}
+              step={0.1}
+              value={cfg.player.seconds}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (v >= 0.1 && v <= 30) setPlayer({ seconds: Math.round(v * 10) / 10 });
+              }}
+              aria-label="Segundos"
+            />
+          </div>
         </label>
       )}
       {(cfg.player.mode === "fall" || cfg.player.mode === "fly") && (

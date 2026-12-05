@@ -45,7 +45,7 @@ export function cleanPlayer(v: unknown, base: PlayerSettings = DEFAULT_PLAYER): 
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   return {
     mode: MODES.includes(o.mode as PlayerMode) ? (o.mode as PlayerMode) : base.mode,
-    seconds: Math.round(clamp(o.seconds, 1, 60, base.seconds) * 10) / 10,
+    seconds: Math.round(clamp(o.seconds, 0.1, 60, base.seconds) * 10) / 10,
     names: typeof o.names === "boolean" ? o.names : base.names,
     newFirst: typeof o.newFirst === "boolean" ? o.newFirst : base.newFirst,
     fallSpeed: Math.round(clamp(o.fallSpeed, 0.25, 4, base.fallSpeed ?? 1) * 100) / 100,

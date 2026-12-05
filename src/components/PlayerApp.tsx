@@ -480,7 +480,8 @@ const LAYERS = [
   { w: [24, 28], dur: [17, 20], light: 0.8, blur: 0, z: 20 }, // medio
   { w: [33, 39], dur: [12, 14], light: 1, blur: 0, z: 30 }, // delante
 ];
-const MIN_GAP_S = 2; // nunca más de una foto cada 2 s, aunque el admin ponga menos
+const MIN_GAP_S = 0.1; // como mucho 10 fotos por segundo
+const MAX_CARDS = 160; // con muchas fotos en el aire no se suelta otra hasta que alguna salga (no se cortan de golpe)
 const THROW_SPEED = 450; // px/s: soltarla más rápido que esto = lanzarla
 const GRAVITY = 1400; // px/s² para las lanzadas
 
@@ -525,7 +526,7 @@ function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: Mode
   }, []);
 
   const spawn = useCallback(async () => {
-    if (busy.current) return;
+    if (busy.current || bodies.current.size >= MAX_CARDS) return;
     busy.current = true;
     const now = Date.now();
     lastSpawn.current = now;
@@ -564,7 +565,7 @@ function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: Mode
         state: "fall",
         grab: { dx: 0, dy: 0, lastX: 0, lastY: 0, lastT: 0, svx: 0, svy: 0 },
       });
-      setCards((cur) => [...cur.slice(-30), { photo: p, key, layer, w }]);
+      setCards((cur) => [...cur, { photo: p, key, layer, w }]);
     } finally {
       busy.current = false;
     }
@@ -583,7 +584,7 @@ function Fall({ playlist, settings, version, paused, skipTick, fallSpeed }: Mode
       // una foto nueva con "nuevas primero" no espera el turno entero (pero sí 1,5 s desde la anterior)
       const due = st.newFirst && playlist.hasFresh() ? Math.min(nextAt.current, lastSpawn.current + 1500) : nextAt.current;
       if (now >= due) spawn();
-    }, 200);
+    }, 40);
     return () => clearInterval(t);
   }, [spawn, playlist]);
 
