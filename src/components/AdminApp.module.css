@@ -183,10 +183,58 @@
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 16px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+}
+.panelBody {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  margin-top: 12px;
+}
+.panelBody[hidden] {
+  display: none;
+}
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.panelHead:hover h2 {
+  color: var(--accent);
+}
+.panelHead:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.chev,
+.chevOpen {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.2s;
+}
+.chev {
+  transform: rotate(-90deg);
+}
+.panelClosed {
+  padding-block: 12px;
+}
+.panelTools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: -2px;
 }
 .panel h2 {
   margin: 0;

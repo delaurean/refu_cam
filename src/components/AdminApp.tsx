@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import {
   createEvent,
@@ -35,6 +35,53 @@ function handle(e: unknown, setError: (m: string) => void) {
 export default function AdminApp() {
   const [eventId] = useState(() => new URLSearchParams(window.location.search).get("e"));
   return eventId ? <EventAdmin id={eventId} /> : <EventList />;
+}
+
+// ======================= Paneles plegables =======================
+
+type PanelsState = { open: Record<string, boolean>; toggle: (id: string) => void };
+const PanelsCtx = createContext<PanelsState>({ open: {}, toggle: () => {} });
+const PANELS = ["enlaces", "player", "fotos", "album", "sorteo", "evento"];
+const PANELS_KEY = "rc:admin:paneles";
+
+/** Sección del admin que se abre y se cierra pulsando su título (el contenido no se pierde al cerrarla). */
+function Panel({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  const { open, toggle } = useContext(PanelsCtx);
+  const isOpen = open[id] !== false;
+  return (
+    <section className={isOpen ? s.panel : `${s.panel} ${s.panelClosed}`}>
+      <button type="button" className={s.panelHead} onClick={() => toggle(id)} aria-expanded={isOpen} aria-controls={`panel-${id}`}>
+        <h2>{title}</h2>
+        <svg className={isOpen ? s.chevOpen : s.chev} viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+      <div id={`panel-${id}`} className={s.panelBody} hidden={!isOpen}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function usePanels(): PanelsState & { setAll: (v: boolean) => void } {
+  const [open, setOpen] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(PANELS_KEY) ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const store = (next: Record<string, boolean>) => {
+    try {
+      localStorage.setItem(PANELS_KEY, JSON.stringify(next));
+    } catch {}
+    return next;
+  };
+  return {
+    open,
+    toggle: (id) => setOpen((cur) => store({ ...cur, [id]: cur[id] === false })),
+    setAll: (v) => setOpen(store(Object.fromEntries(PANELS.map((id) => [id, v])))),
+  };
 }
 
 // ======================= Lista de eventos =======================
@@ -129,6 +176,7 @@ function EventAdmin({ id }: { id: string }) {
   const [draft, setDraft] = useState<EventConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
+  const panels = usePanels();
 
   useEffect(() => {
     fetchEvent<EventConfig>(id)
@@ -307,12 +355,22 @@ function EventAdmin({ id }: { id: string }) {
               {saving ? "Guardando…" : "Guardar"}
             </button>
           </div>
+          <div className={s.panelTools}>
+            <button type="button" className={s.linkish} onClick={() => panels.setAll(true)}>
+              Abrir todo
+            </button>
+            <button type="button" className={s.linkish} onClick={() => panels.setAll(false)}>
+              Cerrar todo
+            </button>
+          </div>
+          <PanelsCtx.Provider value={panels}>
           <LinksPanel ev={ev} onNewKey={newAlbumKey} />
           <PlayerPanel cfg={draft} change={change} />
           <PhotoPanel ev={ev} cfg={draft} change={change} onLogoChange={onLogoChange} setError={setError} />
           <DownloadPanel ev={ev} photos={photos} />
           <RafflePanel ev={ev} photoCount={photos.length} setError={setError} />
           <DangerPanel ev={ev} cfg={draft} change={change} setError={setError} />
+          </PanelsCtx.Provider>
         </aside>
       </div>
 
@@ -381,8 +439,7 @@ function LinksPanel({ ev, onNewKey }: { ev: EventConfig; onNewKey: () => void })
     QRCode.toDataURL(guest, { width: 1024, margin: 2, errorCorrectionLevel: "M" }).then(setQr);
   }, [guest]);
   return (
-    <div className={s.panel}>
-      <h2>Enlaces</h2>
+    <Panel id="enlaces" title="Enlaces">
       <div className={s.qrRow}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {qr && <img src={qr} alt="QR para los invitados" className={s.qr} />}
@@ -401,7 +458,7 @@ function LinksPanel({ ev, onNewKey }: { ev: EventConfig; onNewKey: () => void })
       <button className={s.linkish} onClick={onNewKey}>
         Cambiar el enlace del álbum
       </button>
-    </div>
+    </Panel>
   );
 }
 
@@ -419,8 +476,7 @@ type Change = (patch: Partial<EventConfig>) => void;
 function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
   const setPlayer = (p: Partial<EventConfig["player"]>) => change({ player: { ...cfg.player, ...p } });
   return (
-    <div className={s.panel}>
-      <h2>Player</h2>
+    <Panel id="player" title="Player">
       <div className={s.segment}>
         {MODES.map((m) => (
           <button key={m.id} className={cfg.player.mode === m.id ? s.segOn : s.seg} onClick={() => setPlayer({ mode: m.id })}>
@@ -512,7 +568,7 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         aquí) · Espacio pausa · N siguiente · F pantalla completa · H info. En Cayendo las fotos se pueden coger con el ratón
         o el dedo y lanzar hacia un lado.
       </p>
-    </div>
+    </Panel>
   );
 }
 
@@ -575,8 +631,7 @@ function PhotoPanel({
 
   const src = logoSrc(ev.id, ev.logo);
   return (
-    <div className={s.panel}>
-      <h2>Fotos</h2>
+    <Panel id="fotos" title="Fotos">
       <label className={s.check}>
         <input type="checkbox" checked={cfg.open} onChange={(e) => change({ open: e.target.checked })} />
         Aceptar fotos nuevas
@@ -650,7 +705,7 @@ function PhotoPanel({
       <p className={s.muted}>
         El archivo del logo se sube o se quita al momento; lo demás se aplica al pulsar Guardar. Solo afecta a las fotos nuevas.
       </p>
-    </div>
+    </Panel>
   );
 }
 
@@ -670,8 +725,7 @@ function DownloadPanel({ ev, photos }: { ev: EventConfig; photos: Photo[] }) {
   };
   const visible = photos.filter((p) => p.status === "visible");
   return (
-    <div className={s.panel}>
-      <h2>Álbum</h2>
+    <Panel id="album" title="Álbum">
       <div className={s.row}>
         <button className="primary" disabled={!visible.length || !!progress?.includes("/")} onClick={() => run(visible, "")}>
           ZIP visibles ({visible.length})
@@ -682,7 +736,7 @@ function DownloadPanel({ ev, photos }: { ev: EventConfig; photos: Photo[] }) {
       </div>
       {progress && <p className={s.muted}>{progress.includes("/") ? `Preparando el ZIP… ${progress}` : progress}</p>}
       <p className={s.muted}>El cliente puede ver y descargar las fotos visibles con el enlace del álbum.</p>
-    </div>
+    </Panel>
   );
 }
 
@@ -721,8 +775,7 @@ function RafflePanel({ ev, photoCount, setError }: { ev: EventConfig; photoCount
   };
 
   return (
-    <div className={s.panel}>
-      <h2>Sorteo</h2>
+    <Panel id="sorteo" title="Sorteo">
       <p className={s.muted}>
         {contacts === null ? "Cargando…" : `${people.length} ${people.length === 1 ? "persona dejó" : "personas dejaron"} su email (de ${contacts.length} fotos con email).`}
       </p>
@@ -755,7 +808,7 @@ function RafflePanel({ ev, photoCount, setError }: { ev: EventConfig; photoCount
         </ul>
       )}
       <p className={s.muted}>Los emails solo se ven aquí: no salen en el player ni en el álbum. Si borras una foto, su email sale del sorteo.</p>
-    </div>
+    </Panel>
   );
 }
 
@@ -774,8 +827,7 @@ function DangerPanel({ ev, cfg, change, setError }: { ev: EventConfig; cfg: Even
     }
   };
   return (
-    <div className={s.panel}>
-      <h2>Evento</h2>
+    <Panel id="evento" title="Evento">
       <label className={s.field}>
         <span>Nombre</span>
         <input type="text" value={cfg.name} maxLength={60} onChange={(e) => change({ name: e.target.value })} />
@@ -797,6 +849,6 @@ function DangerPanel({ ev, cfg, change, setError }: { ev: EventConfig; cfg: Even
       <button className="danger" onClick={del}>
         Borrar evento y fotos
       </button>
-    </div>
+    </Panel>
   );
 }
