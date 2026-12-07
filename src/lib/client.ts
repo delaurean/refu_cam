@@ -1,5 +1,5 @@
 "use client";
-import type { Contact, EventConfig, LogoSettings, Photo, PlayerSettings, PublicEvent, Status } from "./types";
+import type { Contact, EventColors, EventConfig, LogoSettings, Photo, PlayerSettings, PublicEvent, Status } from "./types";
 import { EVENT_RE, RESERVED_SLUGS } from "./types";
 
 /** Error de una petición con su código HTTP y el mensaje del servidor. */
@@ -46,7 +46,7 @@ export const fetchEvent = <T extends PublicEvent = PublicEvent>(id: string) =>
     .then((d) => d.event);
 
 export type PhotoList = {
-  event: { id: string; name: string; player: PlayerSettings; logo: LogoSettings };
+  event: { id: string; name: string; player: PlayerSettings; logo: LogoSettings; colors?: EventColors };
   items: Photo[];
 };
 

@@ -5,6 +5,7 @@ import { fetchEvent, loadImage, logoSrc, read, readGuestEvent, write } from "@/l
 import { centerCrop, DEFAULT_LEVELS, FilterRenderer, measureLevels, type Levels } from "@/lib/filters";
 import { FILTERS, RATIOS, type FilterId, type PublicEvent, type RatioId } from "@/lib/types";
 import { exportPhoto, uploadPhoto } from "@/lib/photo";
+import { applyBackground, isLight, isLightImage } from "@/lib/theme";
 import s from "./GuestApp.module.css";
 
 type Stage = "loading" | "pick" | "error" | "consent" | "camera" | "review" | "sending" | "done";
@@ -72,6 +73,8 @@ export default function GuestApp() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  // un logo claro (p. ej. blanco) sobre un fondo claro se muestra en negro para que se vea
+  const [logoLight, setLogoLight] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -103,6 +106,7 @@ export default function GuestApp() {
       .then((e) => {
         setEv(e);
         rainbowSpeed.current = e.rainbowSpeed ?? 0;
+        if (e.colors) applyBackground(e.colors.camera);
         setFilter(e.filters[0]);
         // la dirección queda siempre como /<nombre-del-evento> (también si se entró por / o por ?e=)
         if (e.slug && window.location.pathname !== `/${e.slug}`) window.history.replaceState(null, "", `/${e.slug}`);
@@ -115,7 +119,10 @@ export default function GuestApp() {
         if (src) {
           setLogoUrl(src);
           loadImage(src)
-            .then((img) => (logoImg.current = img))
+            .then((img) => {
+              logoImg.current = img;
+              setLogoLight(isLightImage(img));
+            })
             .catch(() => {});
         }
         setStage(read(`rc:consent:${e.id}`, false) ? "camera" : "consent");
@@ -335,10 +342,12 @@ export default function GuestApp() {
         if (cur.logo.url !== ev.logo.url) {
           const src = logoSrc(cur.id, cur.logo);
           logoImg.current = src ? await loadImage(src).catch(() => null) : null;
+          setLogoLight(logoImg.current ? isLightImage(logoImg.current) : false);
           setLogoUrl(src);
         }
         setEv(cur);
         rainbowSpeed.current = cur.rainbowSpeed ?? 0;
+        if (cur.colors) applyBackground(cur.colors.camera);
       } catch {
         // sin conexión con el servidor: se usa lo que ya teníamos
       }
@@ -368,8 +377,15 @@ export default function GuestApp() {
   // ---------- Pantallas ----------
   const header = (
     <header className={s.header}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {logoUrl ? <img className={s.logo} src={logoUrl} alt={ev?.name ?? ""} /> : <span className={s.brand}>{ev?.name ?? "refu_cam"}</span>}
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className={s.logo}
+          src={logoUrl}
+          alt={ev?.name ?? ""}
+          style={logoLight && ev?.colors && isLight(ev.colors.camera) ? { filter: "invert(1)" } : undefined}
+        />
+      ) : <span className={s.brand}>{ev?.name ?? "refu_cam"}</span>}
     </header>
   );
 

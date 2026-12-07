@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     }
     const all = await listPhotos(event);
     const items = q.get("all") === "1" && isAdmin(req) ? all : all.filter((p) => p.status === "visible");
-    return Response.json({ event: { id: ev.id, name: ev.name, player: ev.player, logo: ev.logo }, items, ver }, { headers });
+    return Response.json({ event: { id: ev.id, name: ev.name, player: ev.player, logo: ev.logo, colors: ev.colors }, items, ver }, { headers });
   } catch (e) {
     return errorResponse(e);
   }

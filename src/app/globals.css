@@ -6,6 +6,7 @@
   --text: #f2f2f2;
   --muted: #8a8a8a;
   --accent: #faff00; /* amarillo RERFU (250, 255, 0) */
+  --accent-text: #faff00; /* el amarillo como color de texto; sobre fondos claros pasa a oscuro */
   --danger: #ff4d5e;
   --radius: 14px;
   color-scheme: dark;

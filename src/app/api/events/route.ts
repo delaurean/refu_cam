@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { isAdmin, unauthorized } from "@/lib/auth";
 import { ensureSlug, getEvent, listEvents, listPhotos, saveEvent } from "@/lib/db";
 import { errorResponse } from "@/lib/store";
-import { DEFAULT_FILTERS, DEFAULT_RAINBOW_SPEED, DEFAULT_LOGO, DEFAULT_PLAYER, type EventConfig } from "@/lib/types";
+import { DEFAULT_COLORS, DEFAULT_FILTERS, DEFAULT_RAINBOW_SPEED, DEFAULT_LOGO, DEFAULT_PLAYER, type EventConfig } from "@/lib/types";
 import { cleanName, randomKey, slugify } from "@/lib/validate";
 
 // Lista de eventos con cuántas fotos tiene cada uno (solo admin).
@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
       albumKey: randomKey(12),
       slug: null,
       rainbowSpeed: DEFAULT_RAINBOW_SPEED,
+      colors: { ...DEFAULT_COLORS },
     };
     await saveEvent(ev);
     return Response.json({ event: await ensureSlug(ev) }, { status: 201 });

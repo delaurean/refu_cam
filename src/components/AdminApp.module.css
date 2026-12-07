@@ -17,7 +17,7 @@
 }
 .brand {
   font-weight: 800;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .back {
   color: var(--muted);
@@ -118,7 +118,7 @@
 }
 .tabOn {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .grid {
   display: grid;
@@ -211,7 +211,7 @@
   cursor: pointer;
 }
 .panelHead:hover h2 {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .panelHead:focus-visible {
   outline: 2px solid var(--accent);
@@ -469,7 +469,7 @@
 }
 .winner strong {
   font-size: 22px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .contactList {
   list-style: none;
@@ -498,4 +498,48 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 6px 8px;
+}
+
+/* ---- colores ---- */
+.colorRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.colorPick {
+  width: 40px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+.hex {
+  width: 92px;
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+.swatches {
+  display: flex;
+  gap: 6px;
+}
+.swatch,
+.swatchOn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.swatchOn {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

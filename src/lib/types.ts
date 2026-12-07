@@ -62,7 +62,11 @@ export type EventConfig = {
   slug: string | null;
   /** filtro Arcoíris: vueltas por segundo a todos los colores en la vista previa (0 = quieto) */
   rainbowSpeed: number;
+  /** colores de fondo (#rrggbb) de cada pantalla */
+  colors: EventColors;
 };
+
+export type EventColors = { player: string; camera: string; admin: string };
 
 /** Lo que ve cualquiera que tenga el enlace del evento (sin la llave del álbum). */
 export type PublicEvent = Omit<EventConfig, "albumKey">;
@@ -95,6 +99,7 @@ export const DEFAULT_PLAYER: PlayerSettings = {
 export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
 export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine", "arcoiris"];
 export const DEFAULT_RAINBOW_SPEED = 0.25;
+export const DEFAULT_COLORS: EventColors = { player: "#000000", camera: "#000000", admin: "#000000" };
 
 export const EVENT_RE = /^[a-z0-9-]{1,48}$/;
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;

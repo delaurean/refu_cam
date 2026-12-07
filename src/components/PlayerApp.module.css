@@ -1,7 +1,7 @@
 .player {
   position: fixed;
   inset: 0;
-  background: #000;
+  background: var(--bg); /* color de fondo del admin (Colores → Pantalla) */
   overflow: hidden;
   user-select: none;
 }
@@ -20,7 +20,7 @@
   margin: 0;
 }
 .message strong {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 4vmin;
 }
 .offline {
@@ -131,7 +131,7 @@
   position: relative;
   overflow: hidden;
   border-radius: 6px;
-  background: #0b0b0b;
+  background: transparent;
 }
 .tileIn {
   position: absolute;
@@ -223,7 +223,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: #000;
+  background: transparent;
 }
 .flyCard,
 .flyLogo {

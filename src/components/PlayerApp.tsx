@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { logoSrc, pollPhotos, readEvent, type PhotoList } from "@/lib/client";
+import { applyBackground } from "@/lib/theme";
 import { DEFAULT_PLAYER, type LogoSettings, type Photo, type PlayerSettings } from "@/lib/types";
 import s from "./PlayerApp.module.css";
 
@@ -151,6 +152,7 @@ export default function PlayerApp() {
       setSettings((cur) => (JSON.stringify(cur) === JSON.stringify(d.event.player) ? cur : d.event.player));
       setName(d.event.name);
       setLogo((cur) => (cur?.url === d.event.logo.url ? cur : d.event.logo));
+      if (d.event.colors) applyBackground(d.event.colors.player);
       const sig = d.items.map((p) => p.id).join(",");
       if (sig !== signature) {
         signature = sig;

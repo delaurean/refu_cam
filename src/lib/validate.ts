@@ -3,6 +3,8 @@ import {
   DEFAULT_LOGO,
   DEFAULT_PLAYER,
   DEFAULT_RAINBOW_SPEED,
+  DEFAULT_COLORS,
+  type EventColors,
   EVENT_RE,
   FILTERS,
   RESERVED_SLUGS,
@@ -75,6 +77,7 @@ export function patchEvent(cur: EventConfig, body: Record<string, unknown>): Eve
     filters: body.filters !== undefined ? cleanFilters(body.filters) : cur.filters,
     logo: body.logo !== undefined ? cleanLogo(body.logo, cur.logo) : cur.logo,
     player: body.player !== undefined ? cleanPlayer(body.player, cur.player) : cur.player,
+    colors: body.colors !== undefined ? cleanColors(body.colors, cur.colors) : cur.colors,
     rainbowSpeed: body.rainbowSpeed !== undefined ? Math.round(clamp(body.rainbowSpeed, 0, 3, cur.rainbowSpeed) * 100) / 100 : cur.rainbowSpeed,
   };
 }
@@ -89,6 +92,7 @@ export function normalizeEvent(e: EventConfig): EventConfig {
     player: cleanPlayer(e.player),
     slug: e.slug ?? null,
     rainbowSpeed: Math.round(clamp(e.rainbowSpeed, 0, 3, DEFAULT_RAINBOW_SPEED) * 100) / 100,
+    colors: cleanColors(e.colors),
   };
 }
 
@@ -130,4 +134,16 @@ export function sniffImage(buf: Uint8Array): "image/jpeg" | "image/png" | "image
   if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf[8] === 0x57 && buf[9] === 0x45)
     return "image/webp";
   return null;
+}
+
+const HEX_RE = /^#[0-9a-f]{6}$/;
+
+/** Colores de fondo: solo #rrggbb; lo que no valga se queda como estaba. */
+export function cleanColors(v: unknown, base: EventColors = DEFAULT_COLORS): EventColors {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const pick = (k: keyof EventColors) => {
+    const c = typeof o[k] === "string" ? (o[k] as string).trim().toLowerCase() : "";
+    return HEX_RE.test(c) ? c : base[k];
+  };
+  return { player: pick("player"), camera: pick("camera"), admin: pick("admin") };
 }

@@ -31,7 +31,7 @@
 .brand {
   font-weight: 800;
   font-size: 20px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .muted {
   color: var(--muted);

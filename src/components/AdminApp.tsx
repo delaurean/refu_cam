@@ -20,7 +20,8 @@ import {
   type AdminEvent,
 } from "@/lib/client";
 import { prepareLogo, type LogoBg } from "@/lib/logo";
-import { FILTERS, type Contact, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode } from "@/lib/types";
+import { applyBackground } from "@/lib/theme";
+import { FILTERS, type Contact, type EventColors, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode } from "@/lib/types";
 import { downloadZip } from "@/lib/zip";
 import s from "./AdminApp.module.css";
 
@@ -41,7 +42,7 @@ export default function AdminApp() {
 
 type PanelsState = { open: Record<string, boolean>; toggle: (id: string) => void };
 const PanelsCtx = createContext<PanelsState>({ open: {}, toggle: () => {} });
-const PANELS = ["enlaces", "player", "fotos", "album", "sorteo", "evento"];
+const PANELS = ["enlaces", "player", "colores", "fotos", "album", "sorteo", "evento"];
 const PANELS_KEY = "rc:admin:paneles";
 
 /** Sección del admin que se abre y se cierra pulsando su título (el contenido no se pierde al cerrarla). */
@@ -162,6 +163,7 @@ const editable = (e: EventConfig) => ({
   player: e.player,
   slug: (e.slug ?? "").trim(),
   rainbowSpeed: e.rainbowSpeed,
+  colors: e.colors,
 });
 
 type Tab = "all" | "visible" | "hidden";
@@ -178,6 +180,11 @@ function EventAdmin({ id }: { id: string }) {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
   const panels = usePanels();
+  // el fondo del admin se ve al momento al tocar el color (aunque no se haya guardado)
+  const adminBg = draft?.colors.admin ?? ev?.colors.admin;
+  useEffect(() => {
+    if (adminBg) applyBackground(adminBg);
+  }, [adminBg]);
 
   useEffect(() => {
     fetchEvent<EventConfig>(id)
@@ -212,8 +219,8 @@ function EventAdmin({ id }: { id: string }) {
 
   const dirty = !!ev && !!draft && JSON.stringify(editable(ev)) !== JSON.stringify(editable(draft));
 
-  const change = (patch: Partial<EventConfig>) => {
-    setDraft((d) => (d ? { ...d, ...patch } : d));
+  const change: Change = (patch) => {
+    setDraft((d) => (d ? { ...d, ...(typeof patch === "function" ? patch(d) : patch) } : d));
     setSavedMsg(false);
   };
 
@@ -367,6 +374,7 @@ function EventAdmin({ id }: { id: string }) {
           <PanelsCtx.Provider value={panels}>
           <LinksPanel ev={ev} onNewKey={newAlbumKey} />
           <PlayerPanel cfg={draft} change={change} />
+          <ColorsPanel cfg={draft} change={change} />
           <PhotoPanel ev={ev} cfg={draft} change={change} onLogoChange={onLogoChange} setError={setError} />
           <DownloadPanel ev={ev} photos={photos} />
           <RafflePanel ev={ev} photoCount={photos.length} setError={setError} />
@@ -472,7 +480,8 @@ const MODES: { id: PlayerMode; label: string }[] = [
   { id: "fly", label: "Vuelo" },
 ];
 
-type Change = (patch: Partial<EventConfig>) => void;
+/** Cambio en el borrador: un trozo de configuración, o una función que lo calcula a partir del borrador actual. */
+type Change = (patch: Partial<EventConfig> | ((d: EventConfig) => Partial<EventConfig>)) => void;
 
 function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
   const setPlayer = (p: Partial<EventConfig["player"]>) => change({ player: { ...cfg.player, ...p } });
@@ -569,6 +578,64 @@ function PlayerPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
         aquí) · Espacio pausa · N siguiente · F pantalla completa · H info. En Cayendo las fotos se pueden coger con el ratón
         o el dedo y lanzar hacia un lado.
       </p>
+    </Panel>
+  );
+}
+
+// ---------- Colores de fondo ----------
+
+const SWATCHES = ["#000000", "#ffffff", "#111827", "#faff00", "#193cff", "#ff3d7f"];
+
+function ColorField({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange: (c: string) => void }) {
+  // mientras se escribe el código se muestra lo escrito; al salir del campo, el color guardado
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <div className={s.field}>
+      <span>{label}</span>
+      <div className={s.colorRow}>
+        <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={s.colorPick} />
+        <input
+          type="text"
+          className={s.hex}
+          value={text ?? value}
+          onBlur={() => setText(null)}
+          maxLength={7}
+          spellCheck={false}
+          onChange={(e) => {
+            const v = e.target.value.trim().toLowerCase();
+            setText(v);
+            const full = v.startsWith("#") ? v : `#${v}`;
+            if (/^#[0-9a-f]{6}$/.test(full)) onChange(full);
+          }}
+          aria-label={`${label} (código)`}
+        />
+        <div className={s.swatches}>
+          {SWATCHES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={c === value ? s.swatchOn : s.swatch}
+              style={{ background: c }}
+              onClick={() => onChange(c)}
+              aria-label={c}
+              title={c}
+            />
+          ))}
+        </div>
+      </div>
+      <span className={s.muted}>{hint}</span>
+    </div>
+  );
+}
+
+function ColorsPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
+  const set = (k: keyof EventColors) => (c: string) => change((d) => ({ colors: { ...d.colors, [k]: c } }));
+  return (
+    <Panel id="colores" title="Colores">
+      <ColorField label="Fondo de la pantalla (player)" hint="Detrás de las fotos, en todos los modos." value={cfg.colors.player} onChange={set("player")} />
+      <ColorField label="Fondo de la cámara" hint="La web de los invitados: cámara, revisión y foto enviada." value={cfg.colors.camera} onChange={set("camera")} />
+      <ColorField label="Fondo de este admin" hint="Se ve al momento; se guarda con Guardar." value={cfg.colors.admin} onChange={set("admin")} />
+      <p className={s.muted}>Con un fondo claro, el texto pasa a oscuro para que se siga leyendo.</p>
     </Panel>
   );
 }
