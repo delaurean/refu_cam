@@ -6,12 +6,13 @@ export type Status = "visible" | "hidden";
 export type PlayerMode = "single" | "mosaic" | "fall" | "fly";
 export type LogoPos = "br" | "bl" | "tr" | "tl" | "bc";
 
+/** Orden en que se ofrecen los filtros: Natural siempre primero, después los de color. */
 export const FILTERS: { id: FilterId; label: string }[] = [
+  { id: "natural", label: "Natural" },
   { id: "sol", label: "Amarillo" },
   { id: "invertir", label: "Invertir" },
   { id: "cine", label: "Cine" },
   { id: "arcoiris", label: "Arcoíris" },
-  { id: "natural", label: "Natural" },
 ];
 
 export const RATIOS: { id: RatioId; label: string }[] = [
@@ -97,7 +98,7 @@ export const DEFAULT_PLAYER: PlayerSettings = {
   logoEvery: 25,
 };
 export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
-export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine", "arcoiris"];
+export const DEFAULT_FILTERS: FilterId[] = ["natural", "sol", "invertir", "cine", "arcoiris"];
 export const DEFAULT_RAINBOW_SPEED = 0.25;
 export const DEFAULT_COLORS: EventColors = { player: "#000000", camera: "#000000", admin: "#000000" };
 

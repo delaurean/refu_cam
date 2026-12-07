@@ -705,7 +705,7 @@ function PhotoPanel({
         Aceptar fotos nuevas
       </label>
 
-      <span className={s.label}>Filtros que se ofrecen (el primero sale por defecto)</span>
+      <span className={s.label}>Filtros que se ofrecen (en este orden; Natural va siempre primero y sale por defecto)</span>
       <div className={s.checks}>
         {FILTERS.map((f) => (
           <label key={f.id} className={s.check}>
