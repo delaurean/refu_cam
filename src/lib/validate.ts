@@ -3,6 +3,9 @@ import {
   DEFAULT_LOGO,
   DEFAULT_PLAYER,
   DEFAULT_RAINBOW_SPEED,
+  DEFAULT_SCREEN_LOGO,
+  type ScreenLogo,
+  type ScreenPos,
   DEFAULT_COLORS,
   type EventColors,
   EVENT_RE,
@@ -64,6 +67,18 @@ export function cleanLogo(v: unknown, base: LogoSettings = DEFAULT_LOGO): LogoSe
     pos: POSITIONS.includes(o.pos as LogoPos) ? (o.pos as LogoPos) : base.pos,
     size: Math.round(clamp(o.size, 5, 60, base.size)),
     inPhoto: typeof o.inPhoto === "boolean" ? o.inPhoto : base.inPhoto,
+    screen: cleanScreenLogo(o.screen, base.screen ?? DEFAULT_SCREEN_LOGO),
+  };
+}
+
+const SCREEN_POSITIONS: ScreenPos[] = ["tl", "tc", "tr", "c", "bl", "bc", "br"];
+
+export function cleanScreenLogo(v: unknown, base: ScreenLogo = DEFAULT_SCREEN_LOGO): ScreenLogo {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return {
+    show: typeof o.show === "boolean" ? o.show : base.show,
+    pos: SCREEN_POSITIONS.includes(o.pos as ScreenPos) ? (o.pos as ScreenPos) : base.pos,
+    size: Math.round(clamp(o.size, 3, 70, base.size)),
   };
 }
 
@@ -88,7 +103,7 @@ export function normalizeEvent(e: EventConfig): EventConfig {
     ...e,
     open: e.open ?? true,
     filters: cleanFilters(e.filters),
-    logo: { ...DEFAULT_LOGO, ...e.logo },
+    logo: { ...DEFAULT_LOGO, ...e.logo, screen: cleanScreenLogo(e.logo?.screen) },
     player: cleanPlayer(e.player),
     slug: e.slug ?? null,
     rainbowSpeed: Math.round(clamp(e.rainbowSpeed, 0, 3, DEFAULT_RAINBOW_SPEED) * 100) / 100,

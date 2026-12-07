@@ -151,7 +151,7 @@ export default function PlayerApp() {
     const apply = (d: PhotoList, online: boolean) => {
       setSettings((cur) => (JSON.stringify(cur) === JSON.stringify(d.event.player) ? cur : d.event.player));
       setName(d.event.name);
-      setLogo((cur) => (cur?.url === d.event.logo.url ? cur : d.event.logo));
+      setLogo((cur) => (JSON.stringify(cur) === JSON.stringify(d.event.logo) ? cur : d.event.logo));
       if (d.event.colors) applyBackground(d.event.colors.player);
       const sig = d.items.map((p) => p.id).join(",");
       if (sig !== signature) {
@@ -261,6 +261,17 @@ export default function PlayerApp() {
         <Single {...common} />
       )}
 
+      {logo?.url && logo.screen?.show && eventId && (
+        // logo fijo del cliente encima de las fotos (Fotos → Logo → Fijo en la pantalla)
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className={`${s.screenLogo} ${s["at_" + logo.screen.pos]}`}
+          src={logoSrc(eventId, logo)!}
+          alt=""
+          style={{ width: `${logo.screen.size}vw` }}
+          draggable={false}
+        />
+      )}
       {speedToast && <span className={s.toast}>{speedToast}</span>}
       {!hud.online && <span className={s.offline}>sin conexión · sigue con las fotos guardadas</span>}
       {showHud && (

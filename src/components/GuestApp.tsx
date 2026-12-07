@@ -5,7 +5,7 @@ import { fetchEvent, loadImage, logoSrc, read, readGuestEvent, write } from "@/l
 import { centerCrop, DEFAULT_LEVELS, FilterRenderer, measureLevels, type Levels } from "@/lib/filters";
 import { FILTERS, RATIOS, type FilterId, type PublicEvent, type RatioId } from "@/lib/types";
 import { exportPhoto, uploadPhoto } from "@/lib/photo";
-import { applyBackground, isLight, isLightImage } from "@/lib/theme";
+import { applyBackground } from "@/lib/theme";
 import s from "./GuestApp.module.css";
 
 type Stage = "loading" | "pick" | "error" | "consent" | "camera" | "review" | "sending" | "done";
@@ -73,8 +73,6 @@ export default function GuestApp() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
-  // un logo claro (p. ej. blanco) sobre un fondo claro se muestra en negro para que se vea
-  const [logoLight, setLogoLight] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -119,10 +117,7 @@ export default function GuestApp() {
         if (src) {
           setLogoUrl(src);
           loadImage(src)
-            .then((img) => {
-              logoImg.current = img;
-              setLogoLight(isLightImage(img));
-            })
+            .then((img) => (logoImg.current = img))
             .catch(() => {});
         }
         setStage(read(`rc:consent:${e.id}`, false) ? "camera" : "consent");
@@ -342,7 +337,6 @@ export default function GuestApp() {
         if (cur.logo.url !== ev.logo.url) {
           const src = logoSrc(cur.id, cur.logo);
           logoImg.current = src ? await loadImage(src).catch(() => null) : null;
-          setLogoLight(logoImg.current ? isLightImage(logoImg.current) : false);
           setLogoUrl(src);
         }
         setEv(cur);
@@ -383,7 +377,6 @@ export default function GuestApp() {
           className={s.logo}
           src={logoUrl}
           alt={ev?.name ?? ""}
-          style={logoLight && ev?.colors && isLight(ev.colors.camera) ? { filter: "invert(1)" } : undefined}
         />
       ) : <span className={s.brand}>{ev?.name ?? "refu_cam"}</span>}
     </header>

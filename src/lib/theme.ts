@@ -18,24 +18,6 @@ export function isLight(c: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4;
 }
 
-/** ¿El logo es claro? (media de la luz de sus píxeles visibles, en una copia pequeña) */
-export function isLightImage(img: HTMLImageElement): boolean {
-  const cv = document.createElement("canvas");
-  cv.width = 48;
-  cv.height = Math.max(1, Math.round((48 * img.naturalHeight) / img.naturalWidth));
-  const c = cv.getContext("2d", { willReadFrequently: true });
-  if (!c) return false;
-  c.drawImage(img, 0, 0, cv.width, cv.height);
-  const d = c.getImageData(0, 0, cv.width, cv.height).data;
-  let sum = 0, n = 0;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i + 3] < 128) continue;
-    sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-    n++;
-  }
-  return n > 0 && sum / n > 170;
-}
-
 /** Aplica el fondo a toda la página (variables de globals.css). */
 export function applyBackground(bg: string) {
   if (!/^#[0-9a-f]{6}$/i.test(bg)) return;

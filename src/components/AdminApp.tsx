@@ -21,7 +21,7 @@ import {
 } from "@/lib/client";
 import { prepareLogo, type LogoBg } from "@/lib/logo";
 import { applyBackground } from "@/lib/theme";
-import { FILTERS, type Contact, type EventColors, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode } from "@/lib/types";
+import { FILTERS, type Contact, type EventColors, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode, type ScreenPos } from "@/lib/types";
 import { downloadZip } from "@/lib/zip";
 import s from "./AdminApp.module.css";
 
@@ -159,7 +159,7 @@ const editable = (e: EventConfig) => ({
   name: e.name.trim(),
   open: e.open,
   filters: e.filters,
-  logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto },
+  logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto, screen: e.logo.screen },
   player: e.player,
   slug: (e.slug ?? "").trim(),
   rainbowSpeed: e.rainbowSpeed,
@@ -642,6 +642,16 @@ function ColorsPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
 
 // ---------- Foto: filtros, logo, abierto/cerrado ----------
 
+const SCREEN_POSITIONS: { id: ScreenPos; label: string }[] = [
+  { id: "tl", label: "Arriba izquierda" },
+  { id: "tc", label: "Arriba centro" },
+  { id: "tr", label: "Arriba derecha" },
+  { id: "c", label: "Centro" },
+  { id: "bl", label: "Abajo izquierda" },
+  { id: "bc", label: "Abajo centro" },
+  { id: "br", label: "Abajo derecha" },
+];
+
 const POSITIONS: { id: LogoPos; label: string }[] = [
   { id: "br", label: "Abajo derecha" },
   { id: "bl", label: "Abajo izquierda" },
@@ -771,29 +781,74 @@ function PhotoPanel({
         )}
       </div>
       {logoMsg && <p className={s.muted}>{logoMsg} Míralo arriba sobre el cuadriculado: lo gris es transparente.</p>}
-      <label className={s.check}>
-        <input type="checkbox" checked={cfg.logo.inPhoto} onChange={(e) => setLogo({ inPhoto: e.target.checked })} />
-        Poner el logo dentro de la foto
-      </label>
-      <label className={s.field}>
-        <span>Posición</span>
-        <select value={cfg.logo.pos} onChange={(e) => setLogo({ pos: e.target.value as LogoPos })}>
-          {POSITIONS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className={s.field}>
-        <span>
-          Tamaño <strong>{cfg.logo.size}%</strong>
-        </span>
-        <input type="range" min={5} max={60} value={cfg.logo.size} onChange={(e) => setLogo({ size: Number(e.target.value) })} />
-      </label>
-      <p className={s.muted}>
-        El archivo del logo se sube o se quita al momento; lo demás se aplica al pulsar Guardar. Solo afecta a las fotos nuevas.
-      </p>
+      <div className={s.subgroup}>
+        <label className={s.check}>
+          <input type="checkbox" checked={cfg.logo.inPhoto} onChange={(e) => setLogo({ inPhoto: e.target.checked })} />
+          Dentro de cada foto
+        </label>
+        {cfg.logo.inPhoto && (
+          <>
+            <label className={s.field}>
+              <span>Posición en la foto</span>
+              <select value={cfg.logo.pos} onChange={(e) => setLogo({ pos: e.target.value as LogoPos })}>
+                {POSITIONS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={s.field}>
+              <span>
+                Tamaño en la foto <strong>{cfg.logo.size}%</strong>
+              </span>
+              <input type="range" min={5} max={60} value={cfg.logo.size} onChange={(e) => setLogo({ size: Number(e.target.value) })} />
+            </label>
+            <span className={s.muted}>Solo afecta a las fotos nuevas.</span>
+          </>
+        )}
+      </div>
+      <div className={s.subgroup}>
+        <label className={s.check}>
+          <input
+            type="checkbox"
+            checked={cfg.logo.screen.show}
+            onChange={(e) => setLogo({ screen: { ...cfg.logo.screen, show: e.target.checked } })}
+          />
+          Fijo en la pantalla (player)
+        </label>
+        {cfg.logo.screen.show && (
+          <>
+            <label className={s.field}>
+              <span>Posición en la pantalla</span>
+              <select
+                value={cfg.logo.screen.pos}
+                onChange={(e) => setLogo({ screen: { ...cfg.logo.screen, pos: e.target.value as ScreenPos } })}
+              >
+                {SCREEN_POSITIONS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={s.field}>
+              <span>
+                Tamaño en la pantalla <strong>{cfg.logo.screen.size}% del ancho</strong>
+              </span>
+              <input
+                type="range"
+                min={3}
+                max={70}
+                value={cfg.logo.screen.size}
+                onChange={(e) => setLogo({ screen: { ...cfg.logo.screen, size: Number(e.target.value) } })}
+              />
+            </label>
+            <span className={s.muted}>Va por encima de las fotos, en todos los modos. Es independiente del logo de las fotos.</span>
+          </>
+        )}
+      </div>
+      <p className={s.muted}>El archivo del logo se sube o se quita al momento; lo demás se aplica al pulsar Guardar.</p>
     </Panel>
   );
 }
