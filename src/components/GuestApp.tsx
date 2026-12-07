@@ -369,16 +369,21 @@ export default function GuestApp() {
   };
 
   // ---------- Pantallas ----------
+  // logo de arriba: posición y alto desde el admin (Fotos → Logo → En la web de la cámara)
+  const camLogo = ev?.logo.camera;
   const header = (
-    <header className={s.header}>
+    <header
+      className={s.header}
+      style={{ justifyContent: { tl: "flex-start", tc: "center", tr: "flex-end" }[camLogo?.pos ?? "tc"] }}
+    >
       {logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={s.logo}
-          src={logoUrl}
-          alt={ev?.name ?? ""}
-        />
-      ) : <span className={s.brand}>{ev?.name ?? "refu_cam"}</span>}
+        camLogo?.show === false ? null : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className={s.logo} src={logoUrl} alt={ev?.name ?? ""} style={{ height: camLogo?.size ?? 44 }} />
+        )
+      ) : (
+        <span className={s.brand}>{ev?.name ?? "refu_cam"}</span>
+      )}
     </header>
   );
 

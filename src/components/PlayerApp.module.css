@@ -286,21 +286,3 @@
 .idle .flyCard {
   cursor: none;
 }
-
-/* ---- logo fijo en la pantalla ---- */
-.screenLogo {
-  position: absolute;
-  z-index: 30000;
-  height: auto;
-  max-height: 60vh;
-  object-fit: contain;
-  pointer-events: none;
-  filter: drop-shadow(0 0.4vmin 1.6vmin rgba(0, 0, 0, 0.35));
-}
-.at_tl { top: 3vmin; left: 3vmin; }
-.at_tc { top: 3vmin; left: 50%; transform: translateX(-50%); }
-.at_tr { top: 3vmin; right: 3vmin; }
-.at_c { top: 50%; left: 50%; transform: translate(-50%, -50%); }
-.at_bl { bottom: 3vmin; left: 3vmin; }
-.at_bc { bottom: 3vmin; left: 50%; transform: translateX(-50%); }
-.at_br { bottom: 3vmin; right: 3vmin; }

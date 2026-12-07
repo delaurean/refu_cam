@@ -17,15 +17,17 @@
 }
 .header {
   flex: none;
-  height: 64px;
+  min-height: 64px;
+  align-self: stretch;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 8px 16px;
 }
 .logo {
-  max-height: 44px;
-  max-width: 60vw;
+  width: auto;
+  max-width: 80vw;
+  max-height: 28vh;
   object-fit: contain;
 }
 .brand {

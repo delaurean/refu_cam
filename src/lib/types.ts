@@ -46,13 +46,12 @@ export type LogoSettings = {
   size: number;
   /** quemar el logo dentro de la foto */
   inPhoto: boolean;
-  /** logo fijo encima del player, independiente del de la foto */
-  screen: ScreenLogo;
+  /** logo arriba en la web de los invitados (cámara), independiente del de la foto */
+  camera: CameraLogo;
 };
 
-/** Posiciones del logo en la pantalla del player (las de la foto más arriba centro y centro). */
-export type ScreenPos = LogoPos | "tc" | "c";
-export type ScreenLogo = { show: boolean; pos: ScreenPos; size: number /* % del ancho de la pantalla */ };
+export type CameraLogoPos = "tl" | "tc" | "tr";
+export type CameraLogo = { show: boolean; pos: CameraLogoPos; size: number /* alto en píxeles */ };
 
 export type EventConfig = {
   id: string;
@@ -103,8 +102,8 @@ export const DEFAULT_PLAYER: PlayerSettings = {
   showLogo: true,
   logoEvery: 25,
 };
-export const DEFAULT_SCREEN_LOGO: ScreenLogo = { show: false, pos: "br", size: 14 };
-export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true, screen: DEFAULT_SCREEN_LOGO };
+export const DEFAULT_CAMERA_LOGO: CameraLogo = { show: true, pos: "tc", size: 44 };
+export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true, camera: DEFAULT_CAMERA_LOGO };
 export const DEFAULT_FILTERS: FilterId[] = ["natural", "sol", "invertir", "cine", "arcoiris"];
 export const DEFAULT_RAINBOW_SPEED = 0.25;
 export const DEFAULT_COLORS: EventColors = { player: "#000000", camera: "#000000", admin: "#000000" };

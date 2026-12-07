@@ -261,17 +261,6 @@ export default function PlayerApp() {
         <Single {...common} />
       )}
 
-      {logo?.url && logo.screen?.show && eventId && (
-        // logo fijo del cliente encima de las fotos (Fotos → Logo → Fijo en la pantalla)
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={`${s.screenLogo} ${s["at_" + logo.screen.pos]}`}
-          src={logoSrc(eventId, logo)!}
-          alt=""
-          style={{ width: `${logo.screen.size}vw` }}
-          draggable={false}
-        />
-      )}
       {speedToast && <span className={s.toast}>{speedToast}</span>}
       {!hud.online && <span className={s.offline}>sin conexión · sigue con las fotos guardadas</span>}
       {showHud && (

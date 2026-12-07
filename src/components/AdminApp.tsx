@@ -21,7 +21,7 @@ import {
 } from "@/lib/client";
 import { prepareLogo, type LogoBg } from "@/lib/logo";
 import { applyBackground } from "@/lib/theme";
-import { FILTERS, type Contact, type EventColors, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode, type ScreenPos } from "@/lib/types";
+import { FILTERS, type Contact, type EventColors, type EventConfig, type FilterId, type LogoPos, type Photo, type PlayerMode, type CameraLogoPos } from "@/lib/types";
 import { downloadZip } from "@/lib/zip";
 import s from "./AdminApp.module.css";
 
@@ -159,7 +159,7 @@ const editable = (e: EventConfig) => ({
   name: e.name.trim(),
   open: e.open,
   filters: e.filters,
-  logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto, screen: e.logo.screen },
+  logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto, camera: e.logo.camera },
   player: e.player,
   slug: (e.slug ?? "").trim(),
   rainbowSpeed: e.rainbowSpeed,
@@ -642,14 +642,10 @@ function ColorsPanel({ cfg, change }: { cfg: EventConfig; change: Change }) {
 
 // ---------- Foto: filtros, logo, abierto/cerrado ----------
 
-const SCREEN_POSITIONS: { id: ScreenPos; label: string }[] = [
-  { id: "tl", label: "Arriba izquierda" },
-  { id: "tc", label: "Arriba centro" },
-  { id: "tr", label: "Arriba derecha" },
-  { id: "c", label: "Centro" },
-  { id: "bl", label: "Abajo izquierda" },
-  { id: "bc", label: "Abajo centro" },
-  { id: "br", label: "Abajo derecha" },
+const CAMERA_POSITIONS: { id: CameraLogoPos; label: string }[] = [
+  { id: "tl", label: "Arriba a la izquierda" },
+  { id: "tc", label: "Arriba en el centro" },
+  { id: "tr", label: "Arriba a la derecha" },
 ];
 
 const POSITIONS: { id: LogoPos; label: string }[] = [
@@ -812,20 +808,20 @@ function PhotoPanel({
         <label className={s.check}>
           <input
             type="checkbox"
-            checked={cfg.logo.screen.show}
-            onChange={(e) => setLogo({ screen: { ...cfg.logo.screen, show: e.target.checked } })}
+            checked={cfg.logo.camera.show}
+            onChange={(e) => setLogo({ camera: { ...cfg.logo.camera, show: e.target.checked } })}
           />
-          Fijo en la pantalla (player)
+          En la web de la cámara (invitados)
         </label>
-        {cfg.logo.screen.show && (
+        {cfg.logo.camera.show && (
           <>
             <label className={s.field}>
-              <span>Posición en la pantalla</span>
+              <span>Posición en la cámara</span>
               <select
-                value={cfg.logo.screen.pos}
-                onChange={(e) => setLogo({ screen: { ...cfg.logo.screen, pos: e.target.value as ScreenPos } })}
+                value={cfg.logo.camera.pos}
+                onChange={(e) => setLogo({ camera: { ...cfg.logo.camera, pos: e.target.value as CameraLogoPos } })}
               >
-                {SCREEN_POSITIONS.map((p) => (
+                {CAMERA_POSITIONS.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.label}
                   </option>
@@ -834,17 +830,17 @@ function PhotoPanel({
             </label>
             <label className={s.field}>
               <span>
-                Tamaño en la pantalla <strong>{cfg.logo.screen.size}% del ancho</strong>
+                Tamaño en la cámara <strong>{cfg.logo.camera.size} px de alto</strong>
               </span>
               <input
                 type="range"
-                min={3}
-                max={70}
-                value={cfg.logo.screen.size}
-                onChange={(e) => setLogo({ screen: { ...cfg.logo.screen, size: Number(e.target.value) } })}
+                min={20}
+                max={200}
+                value={cfg.logo.camera.size}
+                onChange={(e) => setLogo({ camera: { ...cfg.logo.camera, size: Number(e.target.value) } })}
               />
             </label>
-            <span className={s.muted}>Va por encima de las fotos, en todos los modos. Es independiente del logo de las fotos.</span>
+            <span className={s.muted}>Arriba de la cámara, del aviso inicial y de «¡Foto enviada!». Es independiente del logo de las fotos.</span>
           </>
         )}
       </div>
