@@ -1,6 +1,6 @@
 // Tipos compartidos entre servidor y navegador.
 
-export type FilterId = "sol" | "invertir" | "cine" | "natural";
+export type FilterId = "sol" | "invertir" | "cine" | "arcoiris" | "natural";
 export type RatioId = "orig" | "4:3" | "16:9" | "9:16" | "1:1";
 export type Status = "visible" | "hidden";
 export type PlayerMode = "single" | "mosaic" | "fall" | "fly";
@@ -10,6 +10,7 @@ export const FILTERS: { id: FilterId; label: string }[] = [
   { id: "sol", label: "Amarillo" },
   { id: "invertir", label: "Invertir" },
   { id: "cine", label: "Cine" },
+  { id: "arcoiris", label: "Arcoíris" },
   { id: "natural", label: "Natural" },
 ];
 
@@ -59,6 +60,8 @@ export type EventConfig = {
   albumKey: string;
   /** dirección corta: refu-cam.vercel.app/<slug> */
   slug: string | null;
+  /** filtro Arcoíris: vueltas por segundo a todos los colores en la vista previa (0 = quieto) */
+  rainbowSpeed: number;
 };
 
 /** Lo que ve cualquiera que tenga el enlace del evento (sin la llave del álbum). */
@@ -90,7 +93,8 @@ export const DEFAULT_PLAYER: PlayerSettings = {
   logoEvery: 25,
 };
 export const DEFAULT_LOGO: LogoSettings = { url: null, pos: "br", size: 22, inPhoto: true };
-export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine"];
+export const DEFAULT_FILTERS: FilterId[] = ["sol", "invertir", "cine", "arcoiris"];
+export const DEFAULT_RAINBOW_SPEED = 0.25;
 
 export const EVENT_RE = /^[a-z0-9-]{1,48}$/;
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;

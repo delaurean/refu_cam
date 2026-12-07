@@ -14,10 +14,11 @@ export async function exportPhoto(
   levels: Levels,
   logo: LogoSettings,
   logoImg: HTMLImageElement | null,
+  hue = 0, // filtro Arcoíris: los colores del momento en que se hizo la foto
 ): Promise<ExportedPhoto> {
   exporter ??= new FilterRenderer();
   exporter.setSource(still);
-  exporter.render({ filter, width: still.width, height: still.height, seed: 0.37, levels });
+  exporter.render({ filter, width: still.width, height: still.height, seed: 0.37, levels, hue });
   const out = document.createElement("canvas");
   out.width = still.width;
   out.height = still.height;

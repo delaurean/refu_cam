@@ -161,6 +161,7 @@ const editable = (e: EventConfig) => ({
   logo: { pos: e.logo.pos, size: e.logo.size, inPhoto: e.logo.inPhoto },
   player: e.player,
   slug: (e.slug ?? "").trim(),
+  rainbowSpeed: e.rainbowSpeed,
 });
 
 type Tab = "all" | "visible" | "hidden";
@@ -646,6 +647,27 @@ function PhotoPanel({
           </label>
         ))}
       </div>
+      {cfg.filters.includes("arcoiris") && (
+        <label className={s.field}>
+          <span>
+            Velocidad del arcoíris{" "}
+            <strong>
+              {cfg.rainbowSpeed === 0
+                ? "quieto"
+                : `${cfg.rainbowSpeed.toLocaleString("es")} vueltas/s (una vuelta cada ${(1 / cfg.rainbowSpeed).toLocaleString("es", { maximumFractionDigits: 1 })} s)`}
+            </strong>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={2}
+            step={0.05}
+            value={cfg.rainbowSpeed}
+            onChange={(e) => change({ rainbowSpeed: Number(e.target.value) })}
+          />
+          <span className={s.muted}>En la cámara los colores van girando; la foto se queda con los del momento del disparo.</span>
+        </label>
+      )}
 
       <span className={s.label}>Logo del cliente</span>
       <div className={s.logoBox}>

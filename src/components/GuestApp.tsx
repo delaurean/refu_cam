@@ -81,6 +81,10 @@ export default function GuestApp() {
   const mirrorRef = useRef(true);
   const stillRef = useRef<HTMLCanvasElement | null>(null);
   const stillLevels = useRef<Levels>(DEFAULT_LEVELS);
+  // Arcoíris: en la vista previa los colores giran (vueltas por segundo del admin); al disparar se congelan
+  const rainbowSpeed = useRef(0);
+  const stillHue = useRef(0);
+  const hueNow = () => ((performance.now() / 1000) * rainbowSpeed.current) % 1;
   const logoImg = useRef<HTMLImageElement | null>(null);
   const [view, setView] = useState({ w: 0, h: 0 }); // tamaño disponible para la vista previa
   const [videoSize, setVideoSize] = useState({ w: 0, h: 0 });
@@ -98,6 +102,7 @@ export default function GuestApp() {
       return fetchEvent(found)
       .then((e) => {
         setEv(e);
+        rainbowSpeed.current = e.rainbowSpeed ?? 0;
         setFilter(e.filters[0]);
         // la dirección queda siempre como /<nombre-del-evento> (también si se entró por / o por ?e=)
         if (e.slug && window.location.pathname !== `/${e.slug}`) window.history.replaceState(null, "", `/${e.slug}`);
@@ -227,7 +232,7 @@ export default function GuestApp() {
       }
       const px = pixelSize();
       r.setSource(v);
-      r.render({ filter, width: px.w, height: px.h, crop, mirror: mirrorRef.current, seed: Math.random(), levels });
+      r.render({ filter, width: px.w, height: px.h, crop, mirror: mirrorRef.current, seed: Math.random(), levels, hue: hueNow() });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -240,7 +245,7 @@ export default function GuestApp() {
     if (!r) return;
     const px = pixelSize();
     r.setSource(stillRef.current);
-    r.render({ filter, width: px.w, height: px.h, seed: 0.37, levels: stillLevels.current });
+    r.render({ filter, width: px.w, height: px.h, seed: 0.37, levels: stillLevels.current, hue: stillHue.current });
   }, [stage, filter, pixelSize]);
 
   // ---------- Disparo ----------
@@ -248,6 +253,7 @@ export default function GuestApp() {
     stillRef.current = cv;
     setStillAspect(cv.width / cv.height);
     stillLevels.current = measureLevels(cv, cv.width, cv.height, { x: 0, y: 0, w: 1, h: 1 });
+    stillHue.current = hueNow();
     setError(null);
     setStage("review");
   };
@@ -332,12 +338,13 @@ export default function GuestApp() {
           setLogoUrl(src);
         }
         setEv(cur);
+        rainbowSpeed.current = cur.rainbowSpeed ?? 0;
       } catch {
         // sin conexión con el servidor: se usa lo que ya teníamos
       }
       const mail = email.trim();
       if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) throw new Error("Revisa el email (o déjalo vacío).");
-      const out = await exportPhoto(st, filter, stillLevels.current, cur.logo, logoImg.current);
+      const out = await exportPhoto(st, filter, stillLevels.current, cur.logo, logoImg.current, stillHue.current);
       await uploadPhoto(ev.id, { name: name.trim(), email: mail }, filter, out);
       write("rc:name", name.trim());
       write("rc:email", mail);

@@ -3,7 +3,7 @@
 // y la foto final a resolución completa.
 import type { FilterId } from "./types";
 
-const MODE: Record<FilterId, number> = { natural: 0, sol: 1, invertir: 2, cine: 3 };
+const MODE: Record<FilterId, number> = { natural: 0, sol: 1, invertir: 2, cine: 3, arcoiris: 4 };
 
 /** Recorte dentro de la imagen de origen, en fracciones 0..1. */
 export type Crop = { x: number; y: number; w: number; h: number };
@@ -36,6 +36,7 @@ uniform vec2 u_res;
 uniform float u_seed;
 uniform vec3 u_levels; // lo, hi, p90
 uniform vec2 u_blur;
+uniform float u_hue; // desplazamiento del arcoíris (0..1 = una vuelta a todos los colores)
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -43,6 +44,11 @@ float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031 + u_seed);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 hsv2rgb(vec3 c) {
+  vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }
 
 vec3 rgb2hsv(vec3 c) {
@@ -102,6 +108,16 @@ void main() {
     float n = hash(g) + hash(g + 17.3) - 1.0;
     x += n * 0.055 * (1.0 - 0.7 * abs(luma(x) - 0.45));
     c = x;
+  } else if (u_mode == 4) {
+    // ARCOÍRIS: cada nivel de luz se pinta con un color del círculo cromático (como una cámara
+    // térmica); u_hue hace girar los colores, así en la vista previa van pasando por todos.
+    vec3 cb = vec3(0.0);
+    for (int i = -1; i <= 1; i++)
+      for (int j = -1; j <= 1; j++)
+        cb += texture2D(u_tex, v_uv + vec2(float(i), float(j)) * u_blur * 0.5).rgb;
+    cb /= 9.0;
+    float l = clamp((mix(luma(c), luma(cb), 0.6) - lo) / (hi - lo), 0.0, 1.0);
+    c = hsv2rgb(vec3(fract(u_hue + 0.62 - l * 0.95), 0.95, 0.82 + 0.18 * l));
   }
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
@@ -138,7 +154,7 @@ export class FilterRenderer {
     const aPos = gl.getAttribLocation(prog, "a_pos");
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ["u_tex", "u_mode", "u_res", "u_seed", "u_levels", "u_crop", "u_mirror", "u_blur"]) {
+    for (const n of ["u_tex", "u_mode", "u_res", "u_seed", "u_levels", "u_crop", "u_mirror", "u_blur", "u_hue"]) {
       this.loc[n] = gl.getUniformLocation(prog, n);
     }
     this.tex = gl.createTexture()!;
@@ -158,7 +174,7 @@ export class FilterRenderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
   }
 
-  render(o: { filter: FilterId; width: number; height: number; crop?: Crop; mirror?: boolean; seed?: number; levels?: Levels }) {
+  render(o: { filter: FilterId; width: number; height: number; crop?: Crop; mirror?: boolean; seed?: number; levels?: Levels; hue?: number }) {
     const gl = this.gl;
     if (this.canvas.width !== o.width) this.canvas.width = o.width;
     if (this.canvas.height !== o.height) this.canvas.height = o.height;
@@ -172,6 +188,7 @@ export class FilterRenderer {
     gl.uniform2f(this.loc.u_res, o.width, o.height);
     gl.uniform1f(this.loc.u_seed, o.seed ?? 0.5);
     gl.uniform3f(this.loc.u_levels, lv.lo, lv.hi, lv.p90);
+    gl.uniform1f(this.loc.u_hue, o.hue ?? 0);
     // radio del desenfoque de la máscara: 0,5 % del alto de la foto, igual en la vista previa y en la final
     const rad = 0.005 * o.height;
     gl.uniform2f(this.loc.u_blur, (rad / o.width) * c.w, (rad / o.height) * c.h);

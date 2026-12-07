@@ -2,6 +2,7 @@ import {
   DEFAULT_FILTERS,
   DEFAULT_LOGO,
   DEFAULT_PLAYER,
+  DEFAULT_RAINBOW_SPEED,
   EVENT_RE,
   FILTERS,
   RESERVED_SLUGS,
@@ -74,6 +75,7 @@ export function patchEvent(cur: EventConfig, body: Record<string, unknown>): Eve
     filters: body.filters !== undefined ? cleanFilters(body.filters) : cur.filters,
     logo: body.logo !== undefined ? cleanLogo(body.logo, cur.logo) : cur.logo,
     player: body.player !== undefined ? cleanPlayer(body.player, cur.player) : cur.player,
+    rainbowSpeed: body.rainbowSpeed !== undefined ? Math.round(clamp(body.rainbowSpeed, 0, 3, cur.rainbowSpeed) * 100) / 100 : cur.rainbowSpeed,
   };
 }
 
@@ -86,6 +88,7 @@ export function normalizeEvent(e: EventConfig): EventConfig {
     logo: { ...DEFAULT_LOGO, ...e.logo },
     player: cleanPlayer(e.player),
     slug: e.slug ?? null,
+    rainbowSpeed: Math.round(clamp(e.rainbowSpeed, 0, 3, DEFAULT_RAINBOW_SPEED) * 100) / 100,
   };
 }
 
