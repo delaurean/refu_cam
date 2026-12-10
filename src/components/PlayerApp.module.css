@@ -124,8 +124,10 @@
   position: absolute;
   inset: 0;
   display: flex;
+  align-items: flex-start;
   gap: 6px;
   padding: 6px;
+  overflow: hidden;
 }
 .mosaicCol {
   flex: 1 1 0;
@@ -136,12 +138,11 @@
 }
 .tile {
   position: relative;
-  flex: 1 1 0;
-  min-height: 0;
+  flex: none;
+  width: 100%;
   overflow: hidden;
   border-radius: 6px;
   background: transparent;
-  transition: flex-grow 1.2s ease-in-out;
 }
 .tileIn {
   position: absolute;

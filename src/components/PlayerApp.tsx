@@ -379,54 +379,87 @@ function Single({ playlist, settings, version, paused, skipTick }: ModeProps) {
 }
 
 // ======================= Mosaico =======================
+// Columnas tipo "masonry": cada foto se ve entera con su formato original
+// (vertical, horizontal o cuadrada). Se van añadiendo fotos a la columna más
+// corta hasta llenar la pantalla; la última de cada columna puede quedar cortada
+// por el borde de abajo, como en un muro de fotos.
 
-function gridFor(n: number, landscape: boolean): [number, number] {
-  // nunca más casillas que fotos: las que sobran van entrando por turnos
-  const g: [number, number] = n >= 15 ? [5, 3] : n >= 12 ? [4, 3] : n >= 9 ? [3, 3] : n >= 6 ? [3, 2] : n >= 4 ? [2, 2] : n >= 2 ? [2, 1] : [1, 1];
-  return landscape ? g : [g[1], g[0]];
+const GAP = 6; // px, igual que el CSS
+
+function colsFor(n: number, landscape: boolean): number {
+  if (landscape) return n >= 14 ? 6 : n >= 9 ? 5 : n >= 5 ? 4 : n >= 3 ? 3 : Math.max(1, n);
+  return n >= 6 ? 3 : n >= 2 ? 2 : 1;
 }
 
-type Tile = { photo: Photo; key: number };
+/** Alto / ancho de la foto (con límites solo para panorámicas extremas). */
+function ratio(p: Photo): number {
+  const r = p.w > 0 && p.h > 0 ? p.h / p.w : 1;
+  return Math.min(3, Math.max(0.33, r));
+}
+
+type Tile = { photo: Photo; key: number; col: number };
 
 function Mosaic({ playlist, settings, version, paused, skipTick }: ModeProps) {
-  const [landscape, setLandscape] = useState(() => window.innerWidth >= window.innerHeight);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const [tiles, setTiles] = useState<Tile[]>([]);
   const keyRef = useRef(0);
   const lastSlot = useRef(-1);
   const lastSwap = useRef(0);
   const busy = useRef(false);
   const count = playlist.items.length;
-  const [cols, rows] = gridFor(count, landscape);
-  const slots = cols * rows;
+  const innerH = size.h - GAP * 2;
+  // con pocas fotos, menos columnas (más anchas) para que lleguen a llenar la pantalla
+  const sumRatio = playlist.items.reduce((a, p) => a + ratio(p), 0);
+  let cols = colsFor(count, size.w >= size.h);
+  const widthFor = (c: number) => Math.max(1, (size.w - GAP * (c + 1)) / c);
+  while (cols > 1 && widthFor(cols) * sumRatio + GAP * count < cols * innerH * 1.05) cols--;
+  const colW = widthFor(cols);
 
   useEffect(() => {
     lastSwap.current = Date.now(); // el primer cambio, pasado el tiempo normal
   }, []);
 
   useEffect(() => {
-    const r = () => setLandscape(window.innerWidth >= window.innerHeight);
-    window.addEventListener("resize", r);
-    return () => window.removeEventListener("resize", r);
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
-  // rellenar huecos y quitar las fotos ocultadas
+  // rellenar: quitar las ocultadas, recolocar si cambia el número de columnas,
+  // añadir fotos a la columna más corta mientras quede hueco y quitar las que ya no se ven
   useEffect(() => {
     setTiles((cur) => {
-      let next = cur.filter((t) => playlist.has(t.photo.id)).slice(0, slots);
-      if (next.length < slots) {
-        const used = new Set(next.map((t) => t.photo.id));
-        const add: Tile[] = [];
-        for (let i = 0; i < count && next.length + add.length < slots; i++) {
-          const p = playlist.next(false, used);
-          if (!p || used.has(p.id)) break;
-          used.add(p.id);
-          add.push({ photo: p, key: ++keyRef.current });
+      let next = cur.filter((t) => playlist.has(t.photo.id) && t.col < cols);
+      const heights = () => {
+        const hs = new Array(cols).fill(0);
+        const tops: number[] = [];
+        for (const t of next) {
+          tops.push(hs[t.col]);
+          hs[t.col] += colW * ratio(t.photo) + GAP;
         }
-        next = [...next, ...add];
+        return { hs, tops };
+      };
+      // fuera las que empiezan por debajo del borde
+      const { tops } = heights();
+      next = next.filter((_, i) => tops[i] < innerH);
+      const used = new Set(next.map((t) => t.photo.id));
+      for (let guard = 0; guard < count; guard++) {
+        const { hs } = heights();
+        let col = 0;
+        for (let c = 1; c < cols; c++) if (hs[c] < hs[col]) col = c;
+        if (hs[col] >= innerH) break;
+        const p = playlist.next(false, used);
+        if (!p || used.has(p.id)) break;
+        used.add(p.id);
+        next = [...next, { photo: p, key: ++keyRef.current, col }];
       }
-      return next;
+      const same = next.length === cur.length && next.every((t, i) => t === cur[i]);
+      return same ? cur : next;
     });
-  }, [version, slots, count, playlist]);
+  }, [version, cols, colW, innerH, count, playlist, tiles]);
 
   const swap = useCallback(async () => {
     if (busy.current) return;
@@ -440,11 +473,11 @@ function Mosaic({ playlist, settings, version, paused, skipTick }: ModeProps) {
       let slot = Math.floor(Math.random() * Math.max(1, tiles.length));
       if (slot === lastSlot.current && tiles.length > 1) slot = (slot + 1) % tiles.length;
       lastSlot.current = slot;
-      setTiles((cur) => cur.map((t, i) => (i === slot ? { photo: p, key: ++keyRef.current } : t)));
+      setTiles((cur) => cur.map((t, i) => (i === slot ? { photo: p, key: ++keyRef.current, col: t.col } : t)));
     } finally {
       busy.current = false;
     }
-  }, [tiles, playlist, settings.newFirst, count, slots]);
+  }, [tiles, playlist, settings.newFirst]);
 
   useEffect(() => {
     if (paused || !tiles.length) return;
@@ -458,18 +491,16 @@ function Mosaic({ playlist, settings, version, paused, skipTick }: ModeProps) {
     if (skipTick) swap();
   }, [skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // columnas tipo "masonry": cada foto ocupa una altura proporcional a su formato
-  // (vertical más alta, horizontal más baja) y la columna llena siempre la pantalla.
-  const columns: { tile: Tile; slot: number }[][] = Array.from({ length: Math.min(cols, Math.max(1, tiles.length)) }, () => []);
-  tiles.forEach((t, i) => columns[i % columns.length].push({ tile: t, slot: i }));
+  const columns: Tile[][] = Array.from({ length: cols }, () => []);
+  tiles.forEach((t) => columns[t.col]?.push(t));
 
   return (
-    <div className={s.mosaic}>
+    <div ref={boxRef} className={s.mosaic}>
       {columns.map((col, c) => (
         <div key={c} className={s.mosaicCol}>
-          {col.map(({ tile: t, slot }) => (
-            <div key={slot} className={s.tile} style={{ flexGrow: tileGrow(t.photo) }}>
-              <div key={t.key} className={s.tileIn}>
+          {col.map((t) => (
+            <div key={t.key} className={s.tile} style={{ aspectRatio: `1 / ${ratio(t.photo)}` }}>
+              <div className={s.tileIn}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={t.photo.url} alt={t.photo.name} />
                 {settings.names && t.photo.name && <span className={s.tileName}>{t.photo.name}</span>}
@@ -480,12 +511,6 @@ function Mosaic({ playlist, settings, version, paused, skipTick }: ModeProps) {
       ))}
     </div>
   );
-}
-
-/** Altura relativa de la casilla según el formato de la foto (alto / ancho), con límites para que ninguna quede ni muy fina ni enorme. */
-function tileGrow(p: Photo): number {
-  const r = p.w > 0 && p.h > 0 ? p.h / p.w : 1;
-  return Math.min(1.8, Math.max(0.55, r));
 }
 
 // ======================= Cayendo =======================
