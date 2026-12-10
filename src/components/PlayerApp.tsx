@@ -458,19 +458,34 @@ function Mosaic({ playlist, settings, version, paused, skipTick }: ModeProps) {
     if (skipTick) swap();
   }, [skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // columnas tipo "masonry": cada foto ocupa una altura proporcional a su formato
+  // (vertical más alta, horizontal más baja) y la columna llena siempre la pantalla.
+  const columns: { tile: Tile; slot: number }[][] = Array.from({ length: Math.min(cols, Math.max(1, tiles.length)) }, () => []);
+  tiles.forEach((t, i) => columns[i % columns.length].push({ tile: t, slot: i }));
+
   return (
-    <div className={s.mosaic} style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)` }}>
-      {tiles.map((t, i) => (
-        <div key={i} className={s.tile}>
-          <div key={t.key} className={s.tileIn}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={t.photo.url} alt={t.photo.name} />
-            {settings.names && t.photo.name && <span className={s.tileName}>{t.photo.name}</span>}
-          </div>
+    <div className={s.mosaic}>
+      {columns.map((col, c) => (
+        <div key={c} className={s.mosaicCol}>
+          {col.map(({ tile: t, slot }) => (
+            <div key={slot} className={s.tile} style={{ flexGrow: tileGrow(t.photo) }}>
+              <div key={t.key} className={s.tileIn}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={t.photo.url} alt={t.photo.name} />
+                {settings.names && t.photo.name && <span className={s.tileName}>{t.photo.name}</span>}
+              </div>
+            </div>
+          ))}
         </div>
       ))}
     </div>
   );
+}
+
+/** Altura relativa de la casilla según el formato de la foto (alto / ancho), con límites para que ninguna quede ni muy fina ni enorme. */
+function tileGrow(p: Photo): number {
+  const r = p.w > 0 && p.h > 0 ? p.h / p.w : 1;
+  return Math.min(1.8, Math.max(0.55, r));
 }
 
 // ======================= Cayendo =======================
