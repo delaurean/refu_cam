@@ -3,7 +3,8 @@
 export type FilterId = "sol" | "invertir" | "cine" | "arcoiris" | "natural";
 export type RatioId = "orig" | "4:3" | "16:9" | "9:16" | "1:1";
 export type Status = "visible" | "hidden";
-export type PlayerMode = "single" | "mosaic" | "fall" | "fly";
+export type PlayerMode = "single" | "mosaic" | "fall" | "fly" | "tv";
+export const PLAYER_MODES: PlayerMode[] = ["single", "mosaic", "fall", "fly", "tv"];
 export type LogoPos = "br" | "bl" | "tr" | "tl" | "bc";
 
 /** Orden en que se ofrecen los filtros: Natural siempre primero, después los de color. */

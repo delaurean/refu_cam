@@ -10,6 +10,7 @@ import {
   type EventColors,
   EVENT_RE,
   FILTERS,
+  PLAYER_MODES,
   RESERVED_SLUGS,
   SLUG_RE,
   type EventConfig,
@@ -44,7 +45,7 @@ export function cleanFilters(v: unknown): FilterId[] {
   return list.length ? list : [...DEFAULT_FILTERS];
 }
 
-const MODES: PlayerMode[] = ["single", "mosaic", "fall", "fly"];
+const MODES: PlayerMode[] = PLAYER_MODES;
 const POSITIONS: LogoPos[] = ["br", "bl", "tr", "tl", "bc"];
 
 export function cleanPlayer(v: unknown, base: PlayerSettings = DEFAULT_PLAYER): PlayerSettings {

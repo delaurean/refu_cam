@@ -478,6 +478,7 @@ const MODES: { id: PlayerMode; label: string }[] = [
   { id: "mosaic", label: "Mosaico" },
   { id: "fall", label: "Cayendo" },
   { id: "fly", label: "Vuelo" },
+  { id: "tv", label: "TV" },
 ];
 
 /** Cambio en el borrador: un trozo de configuración, o una función que lo calcula a partir del borrador actual. */

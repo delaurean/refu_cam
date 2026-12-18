@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { logoSrc, pollPhotos, readEvent, type PhotoList } from "@/lib/client";
 import { applyBackground } from "@/lib/theme";
-import { DEFAULT_PLAYER, type LogoSettings, type Photo, type PlayerSettings } from "@/lib/types";
+import { DEFAULT_PLAYER, PLAYER_MODES, type LogoSettings, type Photo, type PlayerMode, type PlayerSettings } from "@/lib/types";
 import s from "./PlayerApp.module.css";
 
 const POLL_MS = 4000;
@@ -27,6 +27,12 @@ function preload(src: string, timeout = 15000): Promise<boolean> {
     };
     img.src = src;
   });
+}
+
+function readModeParam(): PlayerMode | null {
+  if (typeof window === "undefined") return null;
+  const m = new URLSearchParams(window.location.search).get("mode");
+  return PLAYER_MODES.includes(m as PlayerMode) ? (m as PlayerMode) : null;
 }
 
 /** Tamaño natural de una imagen (para saber la proporción del logo). */
@@ -107,7 +113,11 @@ type Hud = { online: boolean; count: number; paused: boolean };
 
 export default function PlayerApp() {
   const [eventId] = useState(readEvent);
-  const [settings, setSettings] = useState<PlayerSettings>(DEFAULT_PLAYER);
+  const [rawSettings, setSettings] = useState<PlayerSettings>(DEFAULT_PLAYER);
+  // ?mode=tv en la dirección (o un mensaje { refuCamMode } desde una web que lo incrusta)
+  // cambia el modo solo en esta pantalla, sin tocar lo que dice el admin
+  const [modeOverride, setModeOverride] = useState<PlayerMode | null>(readModeParam);
+  const settings = useMemo(() => (modeOverride ? { ...rawSettings, mode: modeOverride } : rawSettings), [rawSettings, modeOverride]);
   const [name, setName] = useState("");
   const [logo, setLogo] = useState<LogoSettings | null>(null);
   const [items, setItems] = useState<Photo[]>([]);
@@ -126,6 +136,15 @@ export default function PlayerApp() {
   useEffect(() => {
     speedRef.current = { fallSpeed, base: settings.fallSpeed, mode: settings.mode };
   });
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const m = (e.data as { refuCamMode?: unknown } | null)?.refuCamMode;
+      if (PLAYER_MODES.includes(m as PlayerMode)) setModeOverride(m as PlayerMode);
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
 
   // Service Worker: el player sigue funcionando sin wifi con lo que ya descargó
   useEffect(() => {
@@ -255,6 +274,8 @@ export default function PlayerApp() {
         <Mosaic {...common} />
       ) : settings.mode === "fall" ? (
         <Fall {...common} />
+      ) : settings.mode === "tv" ? (
+        <Tv {...common} />
       ) : settings.mode === "fly" ? (
         <Fly {...common} logoUrl={settings.showLogo && logo && eventId ? logoSrc(eventId, logo) : null} />
       ) : (
@@ -266,7 +287,7 @@ export default function PlayerApp() {
       {showHud && (
         <div className={s.hud}>
           <strong>{name}</strong>
-          <span>{hud.count} fotos visibles · modo {{ single: "una a una", mosaic: "mosaico", fall: "cayendo", fly: "vuelo" }[settings.mode]} · {settings.mode === "fly" ? `velocidad ×${fallSpeed}` : `${settings.seconds} s`}</span>
+          <span>{hud.count} fotos visibles · modo {{ single: "una a una", mosaic: "mosaico", fall: "cayendo", fly: "vuelo", tv: "TV" }[settings.mode]} · {settings.mode === "fly" ? `velocidad ×${fallSpeed}` : `${settings.seconds} s`}</span>
           <span>{hud.online ? "conectado" : "sin conexión"}{hud.paused ? " · PAUSA" : ""}</span>
           <span className={s.keys}>F pantalla completa · Espacio pausa · N siguiente · ← → velocidad (Cayendo y Vuelo) · H ocultar</span>
         </div>
@@ -374,6 +395,197 @@ function Single({ playlist, settings, version, paused, skipTick }: ModeProps) {
           {settings.names && sl.photo.name && <span className={s.name}>{sl.photo.name}</span>}
         </div>
       ))}
+    </div>
+  );
+}
+
+// ======================= TV =======================
+// Como "una a una", pero en una tele de tubo de los 80: líneas de barrido, viñeta,
+// parpadeo, colores un poco separados y, de vez en cuando, un glitch. Al pasar de
+// foto cambia de canal: la imagen se apaga en una raya, sale nieve con el número
+// de canal y la foto nueva entra rodando, como al sintonizar.
+
+const TV_OFF_MS = 200;
+const TV_SNOW_MS = 450;
+const TV_ON_MS = 600;
+const TV_GLITCH_MS = 340;
+const TV_OSD_MS = 2600;
+type TvPhase = "idle" | "off" | "snow" | "on";
+
+/** Nieve de la tele: ruido gris con rayas horizontales, hecho una vez y reutilizado. */
+let noiseCache: string | null = null;
+function tvNoise(): string {
+  if (noiseCache) return noiseCache;
+  const W = 320;
+  const H = 180;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d");
+  if (!ctx) return "";
+  const img = ctx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    const row = Math.random() * 70 - 20; // cada línea un poco más clara u oscura
+    for (let x = 0; x < W; x++) {
+      const v = Math.max(0, Math.min(255, Math.random() * 230 + row));
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  noiseCache = c.toDataURL("image/png");
+  return noiseCache;
+}
+
+// matrices que dejan pasar un solo canal (rojo, verde o azul); juntas con "screen" dan la foto original
+const CHANNEL = {
+  r: "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0",
+  g: "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0",
+  b: "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0",
+};
+
+function Tv({ playlist, settings, version, paused, skipTick }: ModeProps) {
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [phase, setPhase] = useState<TvPhase>("snow");
+  const [channel, setChannel] = useState(3);
+  const [osd, setOsd] = useState(false);
+  const [glitching, setGlitching] = useState(false);
+  const [noise, setNoise] = useState("");
+  const photoRef = useRef<Photo | null>(null);
+  const busy = useRef(false);
+  const timers = useRef<number[]>([]);
+  const osdTimer = useRef(0);
+
+  const later = (fn: () => void, ms: number) => {
+    timers.current.push(window.setTimeout(fn, ms));
+  };
+  useEffect(() => {
+    const list = timers.current;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- la nieve se dibuja en el navegador
+    setNoise(tvNoise());
+    return () => {
+      list.forEach(clearTimeout);
+      clearTimeout(osdTimer.current);
+    };
+  }, []);
+
+  const advance = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    let next: Photo | null = null;
+    try {
+      for (let tries = 0; tries < 5; tries++) {
+        const p = playlist.next(settings.newFirst);
+        if (!p) break;
+        if (p.id === photoRef.current?.id && playlist.items.length > 1) continue;
+        if (await preload(p.url)) {
+          next = p;
+          break;
+        }
+      }
+    } finally {
+      if (!next) busy.current = false;
+    }
+    if (!next) return;
+    const tune = () => {
+      photoRef.current = next;
+      setPhoto(next);
+      setChannel((c) => (c >= 96 ? 2 : c + 1 + Math.floor(Math.random() * 3)));
+      setOsd(true);
+      clearTimeout(osdTimer.current);
+      osdTimer.current = window.setTimeout(() => setOsd(false), TV_OSD_MS);
+      setPhase("snow");
+      later(() => setPhase("on"), TV_SNOW_MS);
+      later(() => {
+        setPhase("idle");
+        busy.current = false;
+      }, TV_SNOW_MS + TV_ON_MS);
+    };
+    if (photoRef.current) {
+      setPhase("off");
+      later(tune, TV_OFF_MS);
+    } else tune();
+  }, [playlist, settings.newFirst]);
+
+  // primera foto (y cuando se queda sin foto)
+  useEffect(() => {
+    if (!photo) advance();
+  }, [photo, advance, version]);
+
+  // temporizador: cuando la foto ya está quieta, cuenta el tiempo y cambia de canal
+  useEffect(() => {
+    if (!photo || paused || phase !== "idle") return;
+    const t = setTimeout(advance, settings.seconds * 1000);
+    return () => clearTimeout(t);
+  }, [photo, paused, phase, settings.seconds, advance]);
+
+  // una foto nueva con "nuevas primero" no espera el tiempo entero: 1,5 s mínimo
+  useEffect(() => {
+    if (!settings.newFirst || !playlist.hasFresh() || paused || phase !== "idle") return;
+    const t = setTimeout(advance, 1500);
+    return () => clearTimeout(t);
+  }, [version, settings.newFirst, playlist, paused, phase, advance]);
+
+  // si la foto en pantalla se oculta desde el admin, se quita ya
+  useEffect(() => {
+    if (photo && !playlist.has(photo.id)) {
+      photoRef.current = null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- la lista viene de fuera (sondeo)
+      setPhoto(null);
+    }
+  }, [version, photo, playlist]);
+
+  useEffect(() => {
+    if (skipTick) advance();
+  }, [skipTick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // glitch de vez en cuando (cada 3 a 9 s), solo con la foto quieta
+  useEffect(() => {
+    if (paused || phase !== "idle" || glitching) return;
+    const t = setTimeout(() => setGlitching(true), 3000 + Math.random() * 6000);
+    return () => clearTimeout(t);
+  }, [paused, phase, glitching]);
+  useEffect(() => {
+    if (!glitching) return;
+    const t = setTimeout(() => setGlitching(false), TV_GLITCH_MS);
+    return () => clearTimeout(t);
+  }, [glitching]);
+
+  const screen = [s.tvScreen, s[`tv_${phase}`], glitching ? s.tvGlitch : ""].join(" ");
+  return (
+    <div className={s.tv} style={{ "--noise": noise ? `url(${noise})` : "none" } as React.CSSProperties}>
+      <svg className={s.tvDefs} aria-hidden="true">
+        {(["r", "g", "b"] as const).map((k) => (
+          <filter key={k} id={`tv-${k}`} colorInterpolationFilters="sRGB">
+            <feColorMatrix type="matrix" values={CHANNEL[k]} />
+          </filter>
+        ))}
+      </svg>
+      <div className={screen}>
+        {photo && (
+          <div className={s.tvPic}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className={s.tvBg} src={photo.url} alt="" />
+            <div className={s.tvRgb}>
+              {(["r", "g", "b"] as const).map((k) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={k} className={`${s.tvImg} ${s[`tv${k.toUpperCase()}`]}`} src={photo.url} alt={k === "g" ? photo.name : ""} style={{ filter: `url(#tv-${k})` }} />
+              ))}
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className={`${s.tvImg} ${s.tvSlice} ${s.tvSlice1}`} src={photo.url} alt="" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className={`${s.tvImg} ${s.tvSlice} ${s.tvSlice2}`} src={photo.url} alt="" />
+          </div>
+        )}
+        <div className={s.tvSnow} />
+        <div className={s.tvLines} />
+        <div className={s.tvRoll} />
+        <div className={s.tvGlass} />
+        {osd && <span className={s.tvOsd}>CH {String(channel).padStart(2, "0")}</span>}
+        {settings.names && photo?.name && phase !== "snow" && <span className={s.tvName}>{photo.name}</span>}
+      </div>
     </div>
   );
 }
